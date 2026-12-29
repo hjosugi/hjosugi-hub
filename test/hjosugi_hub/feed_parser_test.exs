@@ -174,12 +174,37 @@ defmodule HjosugiHub.FeedParserTest do
     assert item.content == "Before Inner item after."
   end
 
+  test "leaves the score empty when a blog mentions points or comments" do
+    feed = %{
+      id: "blog",
+      name: "Blog",
+      url: "https://example.com/feed.xml",
+      kind: "engineering"
+    }
+
+    xml = """
+    <rss version="2.0">
+      <channel>
+        <item>
+          <title>Benchmark results</title>
+          <link>https://example.com/benchmark</link>
+          <guid>blog-1</guid>
+          <description>It scores 65, up 3 points from the previous release.</description>
+        </item>
+      </channel>
+    </rss>
+    """
+
+    assert {:ok, [item]} = FeedParser.parse(xml, feed)
+    assert item.score == nil
+  end
+
   test "joins multiple CDATA sections in RSS text" do
     feed = %{
       id: "sample",
       name: "Sample Feed",
       url: "https://example.com/feed.xml",
-      kind: "rss"
+      kind: "aggregator"
     }
 
     xml = """

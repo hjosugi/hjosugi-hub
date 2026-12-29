@@ -45,7 +45,8 @@ as CI artifacts by the `e2e` job in [`.github/workflows/ci.yml`](.github/workflo
   takes a required `url` plus optional `docs_url`, `demo_url`, and `store_url`
   links, rendered on the project card as `source`, `docs`, `live demo`, and
   `chrome web store`.
-- `config/feeds.exs`: RSS/Atom/YouTube feed sources
+- `config/feeds.exs`: RSS/Atom/YouTube feed sources, their ranking weight, and
+  how many items each may keep. Hacker News is collected through its search API.
 - `radar-cache/`: generated local collection cache, ignored by Git
 - `radar-data/items.sample.json`: sample public radar JSON payload
 - `priv/static_site/templates/`: static HTML templates
@@ -64,7 +65,7 @@ server, no database, and no paid worker. The repository should be named
 Deployment is handled by [`.github/workflows/pages.yml`](.github/workflows/pages.yml):
 
 1. `mix test`
-2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1000`
+2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1500`
 3. `mix hub.export --out public --base-url <GitHub Pages URL>`
 4. Deploys `public/` with `actions/deploy-pages`
 

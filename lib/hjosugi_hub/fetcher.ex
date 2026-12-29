@@ -1,6 +1,6 @@
 defmodule HjosugiHub.Fetcher do
   @moduledoc """
-  Default HTTP RSS/Atom fetcher for the collector.
+  Default HTTP fetcher for the collector: RSS/Atom feeds, or the API a feed names.
 
   It uses Erlang `:httpc` with TLS verification, conditional request headers,
   streaming size limits, and parser handoff, returning status and validator
@@ -9,7 +9,7 @@ defmodule HjosugiHub.Fetcher do
 
   @behaviour HjosugiHub.Fetcher.Behaviour
 
-  alias HjosugiHub.FeedParser
+  alias HjosugiHub.{FeedParser, HackerNews}
 
   @max_feed_bytes 5 * 1024 * 1024
 
@@ -22,11 +22,14 @@ defmodule HjosugiHub.Fetcher do
   end
 
   def fetch(feed, timeout_ms, validators) do
-    with :ok <- validate_url(feed.url) do
+    url = request_url(feed)
+    validators = usable_validators(feed, validators)
+
+    with :ok <- validate_url(url) do
       _ = Application.ensure_all_started(:ssl)
       _ = Application.ensure_all_started(:inets)
 
-      request = {String.to_charlist(feed.url), headers(validators)}
+      request = {String.to_charlist(url), headers(validators)}
       http_options = http_options(timeout_ms)
       options = [sync: false, stream: {:self, :once}]
 
@@ -39,6 +42,14 @@ defmodule HjosugiHub.Fetcher do
       end
     end
   end
+
+  defp request_url(%{api: "hacker-news"} = feed), do: HackerNews.request_url(feed)
+  defp request_url(feed), do: feed.url
+
+  # An API request asks for a new time window on every run, so validators from
+  # the previous response do not describe it.
+  defp usable_validators(%{api: _api}, _validators), do: %{}
+  defp usable_validators(_feed, validators), do: validators
 
   defp receive_response(request_id, feed, timeout_ms, validators) do
     receive do
@@ -118,12 +129,15 @@ defmodule HjosugiHub.Fetcher do
     if byte_size(body) > @max_feed_bytes do
       {:error, "feed exceeds #{@max_feed_bytes} bytes", status}
     else
-      case FeedParser.parse(body, feed) do
+      case parse(body, feed) do
         {:ok, items} -> {:ok, items, status, metadata}
         {:error, reason} -> {:error, reason, status}
       end
     end
   end
+
+  defp parse(body, %{api: "hacker-news"} = feed), do: HackerNews.parse(body, feed)
+  defp parse(body, feed), do: FeedParser.parse(body, feed)
 
   defp content_too_large?(headers) do
     case content_length(headers) do

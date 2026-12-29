@@ -60,7 +60,14 @@ defmodule HjosugiHub.Store do
     File.write!(path, JSON.encode!(value) <> "\n")
   end
 
-  def merge_items(existing, incoming, max_items) do
+  @doc """
+  Merges collected items into the cached ones and keeps the newest `max_items`.
+
+  `source_limits` maps a source id to the most items it may hold, so that busy
+  sources cannot push quieter ones out of the cache. Sources without an entry
+  are only bound by `max_items`.
+  """
+  def merge_items(existing, incoming, max_items, source_limits \\ %{}) do
     existing
     |> Enum.reduce(%{}, fn item, acc -> Map.put(acc, item.id, item) end)
     |> then(fn by_id ->
@@ -70,7 +77,24 @@ defmodule HjosugiHub.Store do
     end)
     |> Map.values()
     |> sort_items()
+    |> limit_sources(source_limits)
     |> Enum.take(max_items)
+  end
+
+  defp limit_sources(items, source_limits) do
+    {kept, _counts} =
+      Enum.flat_map_reduce(items, %{}, fn item, counts ->
+        count = Map.get(counts, item.source_id, 0)
+        limit = Map.get(source_limits, item.source_id)
+
+        if limit && count >= limit do
+          {[], counts}
+        else
+          {[item], Map.put(counts, item.source_id, count + 1)}
+        end
+      end)
+
+    kept
   end
 
   def public_items(items) do
@@ -156,10 +180,15 @@ defmodule HjosugiHub.Store do
       content: resanitize(Map.get(item, :content)),
       published_at: clamp_published_at(Map.get(item, :published_at), collected_at),
       collected_at: collected_at,
-      score: Map.get(item, :score),
+      score: crowd_score(item),
       tags: Map.get(item, :tags, [])
     }
   end
+
+  # Only aggregators report votes. Older caches also hold numbers that were
+  # picked up from the text of other feeds' articles.
+  defp crowd_score(%{source_kind: "aggregator"} = item), do: Map.get(item, :score)
+  defp crowd_score(_item), do: nil
 
   defp merge_item(current, incoming) do
     %{incoming | collected_at: current.collected_at || incoming.collected_at}

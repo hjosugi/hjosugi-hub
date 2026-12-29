@@ -3,21 +3,22 @@
   <header class="page-header">
     <p class="terminal-line"><span class="prompt">$</span> mix hub.digest --window weekly</p>
     <h1>Weekly digest</h1>
-    <p class="note">Top radar items ranked by score * feed weight / <a href="<%= @root %>feeds.opml"><%= @enabled_feeds %> feeds</a> / rebuilt <%= HTML.escape(@generated_text) %></p>
+    <p class="note">Top radar items of each week / <a href="<%= @root %>feeds.opml"><%= @enabled_feeds %> feeds</a> / rebuilt <%= HTML.escape(@generated_text) %></p>
   </header>
 
   <section class="results" aria-labelledby="digest-ranking">
     <div class="results-topline">
-      <p id="digest-ranking">Recent scored items only. Ties fall back to score, time, title, source, and id.</p>
+      <p id="digest-ranking">Ranked by votes within each feed, topics I follow, and how many feeds carried the link, times the feed weight.</p>
       <a href="<%= @root %>radar/">open radar</a>
     </div>
-    <p class="note">Items without a numeric score are excluded from digest rankings because the ranking is score * feed weight. They still appear in the radar index.</p>
+    <% {aggregator_limit, feed_limit} = Digest.feed_limits() %>
+    <p class="note">Each week lists at most <%= aggregator_limit %> items per aggregator and <%= feed_limit %> per other feed. Items with none of the three signals are left out; they are still in the radar index.</p>
 
     <%= if @digest_sections == [] do %>
     <div class="empty-state">
-      <p class="terminal-line"><span class="prompt">*</span> no scored items</p>
-      <h2>No scored radar items in the recent digest windows.</h2>
-      <p>Aggregator scores may be unavailable for some sources; those items stay searchable in radar.</p>
+      <p class="terminal-line"><span class="prompt">*</span> nothing to rank</p>
+      <h2>No ranked radar items in the last four weeks.</h2>
+      <p>Everything collected so far is still searchable in radar.</p>
     </div>
     <% else %>
       <%= for section <- @digest_sections do %>
@@ -31,7 +32,7 @@
             <span>#<%= entry.rank %></span>
             <span><%= HTML.escape(entry.item_date) %></span>
             <span><%= HTML.escape(entry.source_name) %></span>
-            <span class="radar-score" title="score * feed weight"><%= HTML.escape(Digest.format_number(entry.rank_score)) %></span>
+            <%= if entry.score do %><span class="radar-score" title="votes on <%= HTML.escape(entry.score_source) %>">▲ <%= entry.score %> pts</span><% end %>
           </div>
           <h3>
             <%= if entry.url != "" do %>
@@ -43,7 +44,10 @@
           <%= if entry.summary != "" do %><p><%= HTML.escape(entry.summary) %></p><% end %>
           <div class="radar-footer">
             <div class="chip-row"><%= for tag <- entry.tags do %><span class="chip"><%= HTML.escape(tag) %></span><% end %></div>
-            <span>score <%= HTML.escape(Digest.format_number(entry.score)) %> * weight <%= HTML.escape(Digest.format_number(entry.weight)) %></span>
+            <div>
+              <%= if entry.topics != [] do %><div>topics: <%= HTML.escape(Enum.join(entry.topics, ", ")) %></div><% end %>
+              <%= if entry.other_feeds != [] do %><div>also on: <%= HTML.escape(Enum.join(entry.other_feeds, ", ")) %></div><% end %>
+            </div>
           </div>
         </article>
         <% end %>

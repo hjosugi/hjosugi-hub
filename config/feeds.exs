@@ -2,6 +2,12 @@
 # Optional :weight (float) biases radar ranking; without it a feed inherits a
 # default for its :kind (aggregator 1.3, newsletter 1.2, engineering 1.15,
 # official/youtube 1.0). Raise a source you trust, e.g. weight: 1.4.
+# Optional :max_items caps how many items a feed keeps in the cache (default
+# 150), so that busy feeds cannot push quiet ones out. Keep the total of the
+# busy feeds well below --max-items in .github/workflows/pages.yml.
+# Optional :api collects from a site's API instead of :url, which then only
+# serves as the feed listed in feeds.opml. "hacker-news" takes every story of
+# the last :window_hours with at least :min_points.
 [
   %{
     id: "google-cloud",
@@ -137,6 +143,11 @@
     id: "hacker-news",
     name: "Hacker News Front Page",
     url: "https://hnrss.org/frontpage",
+    api: "hacker-news",
+    min_points: 200,
+    window_hours: 72,
+    # About 23 stories a day, enough for the four weeks shown in the digest.
+    max_items: 650,
     kind: "aggregator",
     enabled: true,
     tags: ["hacker-news", "aggregator"]
@@ -145,6 +156,7 @@
     id: "lobsters",
     name: "Lobsters",
     url: "https://lobste.rs/rss",
+    max_items: 300,
     kind: "aggregator",
     enabled: true,
     tags: ["lobsters", "aggregator"]

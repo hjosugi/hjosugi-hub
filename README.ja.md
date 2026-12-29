@@ -23,7 +23,8 @@ mix hub.export --out public
 
 ## 現在できること
 
-- RSS / Atom / YouTube RSSの収集
+- RSS / Atom / YouTube RSSの収集 (Hacker Newsは検索APIから、期間と点数で絞って取得)
+- 情報源ごとの保存件数の上限と、投票・関心のあるタグ・掲載元の数による週次ダイジェスト
 - 収集アイテムの正規化、タグ付け、重複排除
 - GitHub Pages向けの静的HTML/JSON書き出し
 - ブラウザ側JavaScriptでの検索、タグ/ソース絞り込み
@@ -38,7 +39,7 @@ GitHubのリポジトリ名は `hjosugi-hub` にしてください。デフォ�
 デプロイは [`.github/workflows/pages.yml`](.github/workflows/pages.yml) が行います。
 
 1. `mix test`
-2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1000`
+2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1500`
 3. `mix hub.export --out public --base-url <GitHub Pages URL>`
 4. `actions/deploy-pages` で `public/` をGitHub Pagesへ公開
 

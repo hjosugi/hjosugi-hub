@@ -118,6 +118,33 @@ defmodule HjosugiHub.ConfigTest do
     assert error.message =~ "feeds.exs entry 1 (id: foo) :weight must be numeric."
   end
 
+  test "feed_max_items falls back to a shared default" do
+    assert Config.feed_max_items(%{max_items: 650}) == 650
+    assert Config.feed_max_items(%{}) == 150
+  end
+
+  test "feeds config validates api and limits", %{tmp_dir: tmp_dir} do
+    path =
+      write_config!(tmp_dir, "feeds.exs", [
+        Map.merge(@valid_feed, %{
+          id: "foo",
+          api: "unknown",
+          max_items: 0,
+          min_points: "200",
+          window_hours: 1.5
+        })
+      ])
+
+    error = assert_raise ArgumentError, fn -> Config.feeds(path) end
+
+    assert error.message =~
+             "(id: foo) has unknown :api \"unknown\"; expected one of: hacker-news."
+
+    assert error.message =~ "(id: foo) :max_items must be a positive integer."
+    assert error.message =~ "(id: foo) :min_points must be a positive integer."
+    assert error.message =~ "(id: foo) :window_hours must be a positive integer."
+  end
+
   test "loads a valid site config unchanged", %{tmp_dir: tmp_dir} do
     path = write_config!(tmp_dir, "site.exs", @valid_site)
 

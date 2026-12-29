@@ -7,12 +7,12 @@ defmodule HjosugiHub.Collector do
   export/status checks.
   """
 
-  alias HjosugiHub.{Fetcher, Store}
+  alias HjosugiHub.{Config, Fetcher, Store}
 
   def collect(feeds, opts \\ []) do
     timeout_ms = Keyword.get(opts, :timeout_ms, 15_000)
     workers = Keyword.get(opts, :workers, 6)
-    max_items = Keyword.get(opts, :max_items, 1000)
+    max_items = Keyword.get(opts, :max_items, 1500)
     existing = Keyword.get(opts, :existing, [])
     feed_state = Keyword.get(opts, :feed_state, %{})
     fetcher = Keyword.get(opts, :fetcher, Fetcher)
@@ -21,12 +21,22 @@ defmodule HjosugiHub.Collector do
     stale_failure_threshold = Keyword.get(opts, :stale_failure_threshold, 7)
     started_at = DateTime.utc_now()
     enabled = Enum.filter(feeds, &Map.get(&1, :enabled, true))
+    source_limits = Map.new(feeds, &{&1.id, Config.feed_max_items(&1)})
+    request_state = Map.take(normalize_feed_state(feed_state), cached_source_ids(existing))
 
     # Feeds are network-bound, so fetch them in parallel: each runs in its own
     # lightweight process, capped at `workers` at a time. A slow or hung feed is
     # killed on timeout without taking the others down.
     results =
-      fetch_all(enabled, timeout_ms, workers, fetcher, feed_state, max_retries, retry_backoff_ms)
+      fetch_all(
+        enabled,
+        timeout_ms,
+        workers,
+        fetcher,
+        request_state,
+        max_retries,
+        retry_backoff_ms
+      )
       |> then(&Enum.zip(enabled, &1))
       |> Enum.map(fn {feed, result} -> normalize_result(feed, result) end)
 
@@ -37,7 +47,7 @@ defmodule HjosugiHub.Collector do
         {_feed, _result, _retries} -> []
       end)
 
-    items = Store.merge_items(existing, fresh_items, max_items)
+    items = Store.merge_items(existing, fresh_items, max_items, source_limits)
     next_feed_state = merge_feed_state(feed_state, results, started_at)
     sources = Enum.map(results, &source_status(&1, next_feed_state, stale_failure_threshold))
     failed_sources = Enum.count(sources, &(&1.status == "error"))
@@ -65,6 +75,11 @@ defmodule HjosugiHub.Collector do
 
     %{items: items, fresh_items: fresh_items, feed_state: next_feed_state, report: report}
   end
+
+  # Validators are only sent for sources with cached items. The item cache can be
+  # lost while the feed state survives, and a "not modified" answer would then
+  # leave the source empty until its next post.
+  defp cached_source_ids(items), do: items |> Enum.map(& &1.source_id) |> Enum.uniq()
 
   defp normalize_result(feed, {:ok, {{:ok, items, status}, retries}}),
     do: {feed, {:ok, items, status, %{}}, retries}

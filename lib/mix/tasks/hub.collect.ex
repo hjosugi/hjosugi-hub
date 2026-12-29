@@ -31,7 +31,7 @@ defmodule Mix.Tasks.Hub.Collect do
     report_path = Keyword.get(opts, :report, "radar-cache/collection-report.json")
     timeout_ms = Keyword.get(opts, :timeout, CLI.env_int("REQUEST_TIMEOUT_MS", 15_000))
     workers = Keyword.get(opts, :workers, CLI.env_int("FEED_WORKERS", 6))
-    max_items = Keyword.get(opts, :max_items, CLI.env_int("MAX_ITEMS", 1000))
+    max_items = Keyword.get(opts, :max_items, CLI.env_int("MAX_ITEMS", 1500))
     min_success = Keyword.get(opts, :min_success, CLI.env_int("MIN_SUCCESS", 1))
     dry_run? = Keyword.get(opts, :dry_run, false)
 

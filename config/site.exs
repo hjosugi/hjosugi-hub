@@ -134,5 +134,14 @@
     "search",
     "data platforms",
     "local-first AI"
+  ],
+  # Radar tags that move an item up in the weekly digest. Use tags the radar
+  # knows: see the rules in lib/hjosugi_hub/tagger.ex.
+  interest_tags: [
+    "distributed-systems",
+    "developer-tools",
+    "database",
+    "data-engineering",
+    "ai-ml"
   ]
 }

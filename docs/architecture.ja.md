@@ -26,19 +26,21 @@ config/feeds.exs
 
 `HjosugiHub.Config`は、サイトとフィードの設定を読み込み、検証します。
 
-`HjosugiHub.Fetcher`は条件付きフィードメタデータを用いたHTTPリクエストを行います。
+`HjosugiHub.Fetcher`は条件付きフィードメタデータを用いたHTTPリクエストを行い、応答を情報源に合ったパーサーへ渡します。
 `HjosugiHub.Fetcher.Behaviour`はテストや代替フェッチャーを明示的に管理します。
 
-`HjosugiHub.FeedParser`はフィードXMLを正規化し、アイテム構造体に変換し、著者、カテゴリ、リンク、スコア、公開日時などのソースメタデータを抽出します。
+`HjosugiHub.FeedParser`はフィードXMLを正規化し、アイテム構造体に変換し、著者、カテゴリ、リンク、スコア、公開日時などのソースメタデータを抽出します。スコアを読むのはアグリゲーターだけです。
 
-`HjosugiHub.Collector`は取得の並行性を調整し、フィードごとの結果をレポートに変換し、条件付きリクエストのためにフィードの状態を保持します。
+`HjosugiHub.HackerNews`は、`api: "hacker-news"`を指定したフィードの検索APIリクエストを組み立て、JSONの応答をアイテム構造体に変換します。数日分をさかのぼって取得し、キャッシュ済みの記事の点数も更新します。
 
-`HjosugiHub.Store`はキャッシュとJSONの境界線です。レガシーキャッシュエントリを安全に読み込み、アイテムを安定したIDでマージし、ソートして公開用JSONを書き出します。
+`HjosugiHub.Collector`は取得の並行性を調整し、フィードごとの結果をレポートに変換し、条件付きリクエストのためにフィードの状態を保持します。ETagなどを送るのは、キャッシュにアイテムが残っている情報源だけです。
+
+`HjosugiHub.Store`はキャッシュとJSONの境界線です。レガシーキャッシュエントリを安全に読み込み、アイテムを安定したIDでマージし、ソートして、フィードごとの`:max_items`を適用し、公開用JSONを書き出します。
 
 `HjosugiHub.Renderer`はエクスポートの入口です。共通レイアウトの中にページテンプレートをレンダリングし、公開用レーダーJSON、CSP、アセットバージョン、`robots.txt`、`sitemap.xml`と一緒に書き出します。それ以外の出力の中身は、Rendererが呼び出す次の3つのモジュールが作ります。
 
 - `HjosugiHub.Syndication`: Atomフィード、JSON Feed、購読元のOPML一覧
-- `HjosugiHub.Digest`: `/digest/`に表示する、スコア付きアイテムの週次ランキング
+- `HjosugiHub.Digest`: `/digest/`に表示する週次ランキング。フィード内での投票の順位、サイトの`:interest_tags`、同じリンクを載せたフィードの数で並べ、フィードごとに件数を制限する
 - `HjosugiHub.Health`: エクスポートと直近の収集結果をまとめた`health.json`
 
 `HjosugiHub.PublicItem`は、フィードとダイジェストが共有する表示用のフォールバック(タイトル、要約、タグ)を持ちます。
@@ -67,6 +69,8 @@ config/feeds.exs
 デプロイワークフローでは、`actions/cache`が`radar-cache/items.term`をロール式の`hjosugi-hub-items-`リストアキーを使って復元します。
 `mix hub.collect`は新しいフィードアイテムをその復元キャッシュとマージし、更新されたキャッシュと公開用JSONを書き出します。
 キャッシュミスは有効です：エクスポートは現在のコレクション実行で取得可能なものであれば成功します。
+
+`radar-cache/feed-state.term`は別のステップで復元します。キャッシュステップのパス一覧を変えると、それまでのキャッシュを参照できなくなるためです。ETagと連続失敗回数を次の実行へ引き継ぎます。
 
 静的エクスポートはGitHub Pagesから一切読まれません。
 それは、チェックアウトされた設定、復元されたキャッシュ、現在のコレクション結果、テンプレート、リポジトリ内のアセットに基づいて決定的です。

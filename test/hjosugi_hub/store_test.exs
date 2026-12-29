@@ -275,6 +275,48 @@ defmodule HjosugiHub.StoreTest do
            )
   end
 
+  test "merge_items/4 keeps the newest items within each source limit" do
+    busy = for n <- 1..5, do: cached_item("busy-#{n}", "busy", n)
+    quiet = [cached_item("quiet-old", "quiet", 90)]
+
+    assert busy |> Store.merge_items(quiet, 3) |> Enum.map(& &1.id) ==
+             ["busy-1", "busy-2", "busy-3"]
+
+    assert busy |> Store.merge_items(quiet, 3, %{"busy" => 2}) |> Enum.map(& &1.id) ==
+             ["busy-1", "busy-2", "quiet-old"]
+  end
+
+  test "drops cached scores of sources that do not report votes" do
+    path =
+      Path.join(System.tmp_dir!(), "hjosugi-hub-store-#{System.unique_integer([:positive])}.term")
+
+    Store.write_items(path, [
+      %{cached_item("hn-1", "hn", 1) | source_kind: "aggregator", score: 42},
+      %{cached_item("blog-1", "blog", 2) | source_kind: "official", score: 7}
+    ])
+
+    assert path |> Store.read_items() |> Enum.map(&{&1.id, &1.score}) ==
+             [{"hn-1", 42}, {"blog-1", nil}]
+
+    File.rm(path)
+  end
+
+  defp cached_item(id, source_id, days_ago) do
+    at = DateTime.add(~U[2026-06-20 12:00:00Z], -days_ago * 86_400, :second)
+
+    %Item{
+      id: id,
+      source_id: source_id,
+      source_name: source_id,
+      source_kind: "rss",
+      title: id,
+      url: "https://example.com/#{id}",
+      summary: "summary",
+      published_at: at,
+      collected_at: at
+    }
+  end
+
   test "normalizes cached future published_at beyond tolerance" do
     path =
       Path.join(System.tmp_dir!(), "hjosugi-hub-store-#{System.unique_integer([:positive])}.term")

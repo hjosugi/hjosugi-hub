@@ -55,7 +55,7 @@ defmodule HjosugiHub.FeedParser do
     title = item |> element_text("title") |> Util.clean_text()
     raw_content = first([element_text(item, "encoded"), element_text(item, "description")])
     content = Util.clean_text(raw_content)
-    score = extract_score(raw_content)
+    score = extract_score(feed, content)
     link = resolve_url(feed.url, element_text(item, "link"))
     image = thumbnail_url(item, feed.url)
     raw_id = first([element_text(item, "guid"), link, title])
@@ -98,7 +98,7 @@ defmodule HjosugiHub.FeedParser do
     title = entry |> element_text("title") |> Util.clean_text()
     raw_content = first([element_text(entry, "content"), element_text(entry, "summary")])
     content = Util.clean_text(raw_content)
-    score = extract_score(raw_content)
+    score = extract_score(feed, content)
     link = atom_link(entry, feed.url)
     image = thumbnail_url(entry, feed.url)
     raw_id = first([element_text(entry, "id"), link, title])
@@ -146,10 +146,9 @@ defmodule HjosugiHub.FeedParser do
     end
   end
 
-  # Crowd signal where aggregator feeds expose it in item descriptions.
-  defp extract_score(raw) do
-    text = Util.clean_text(raw)
-
+  # Crowd signal where aggregator feeds expose it in item descriptions. Other
+  # feeds carry article text, where "up 3 points" is prose and not a vote count.
+  defp extract_score(%{kind: "aggregator"}, text) do
     Enum.find_value(score_patterns(), fn pattern ->
       case Regex.run(pattern, text) do
         [_, digits] -> String.to_integer(digits)
@@ -157,6 +156,8 @@ defmodule HjosugiHub.FeedParser do
       end
     end)
   end
+
+  defp extract_score(_feed, _text), do: nil
 
   defp score_patterns do
     [

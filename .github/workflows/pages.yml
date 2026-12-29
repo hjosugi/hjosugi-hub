@@ -37,8 +37,17 @@ jobs:
           key: hjosugi-hub-items-${{ github.run_id }}
           restore-keys: |
             hjosugi-hub-items-
+      # Kept apart from the items: the cache version depends on the path list,
+      # so adding a path to the step above would orphan the collected items.
+      - name: Restore feed state
+        uses: actions/cache@v6
+        with:
+          path: radar-cache/feed-state.term
+          key: hjosugi-hub-feed-state-${{ github.run_id }}
+          restore-keys: |
+            hjosugi-hub-feed-state-
       - name: Collect public feeds
-        run: mix hub.collect --timeout 20000 --workers 6 --max-items 1000
+        run: mix hub.collect --timeout 20000 --workers 6 --max-items 1500
       - id: pages
         name: Configure GitHub Pages
         uses: actions/configure-pages@v6

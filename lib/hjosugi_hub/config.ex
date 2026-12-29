@@ -46,6 +46,8 @@ defmodule HjosugiHub.Config do
     "youtube" => 1.0
   }
   @known_feed_kinds Map.keys(@kind_weights)
+  @known_feed_apis ["hacker-news"]
+  @default_max_items 150
   @feed_required_keys [:id, :name, :url]
   @site_required_strings [:handle, :display_name, :headline, :location, :about]
   @handle_re ~r/\A[A-Za-z0-9_.-]+\z/
@@ -56,6 +58,9 @@ defmodule HjosugiHub.Config do
       _ -> Map.get(@kind_weights, Map.get(feed, :kind), 1.0)
     end
   end
+
+  @doc "The most items a feed may hold in the cache."
+  def feed_max_items(feed), do: Map.get(feed, :max_items, @default_max_items)
 
   defp load!(path, schema) do
     {value, _binding} = Code.eval_file(path)
@@ -88,6 +93,7 @@ defmodule HjosugiHub.Config do
       |> Kernel.++(handle_errors(value, path))
       |> Kernel.++(link_errors(value, path))
       |> Kernel.++(project_errors(value, path))
+      |> Kernel.++(string_list_field_errors(value, [:interest_tags], path))
 
     raise_if_errors!(errors)
   end
@@ -104,6 +110,8 @@ defmodule HjosugiHub.Config do
     |> Kernel.++(feed_url_errors(feed, context))
     |> Kernel.++(feed_kind_errors(feed, context))
     |> Kernel.++(feed_weight_errors(feed, context))
+    |> Kernel.++(feed_api_errors(feed, context))
+    |> Kernel.++(positive_integer_errors(feed, [:max_items, :min_points, :window_hours], context))
   end
 
   defp validate_feed(_feed, index, path) do
@@ -169,6 +177,30 @@ defmodule HjosugiHub.Config do
       {:ok, weight} when not is_number(weight) -> ["#{context} :weight must be numeric."]
       _ -> []
     end
+  end
+
+  defp feed_api_errors(feed, context) do
+    case Map.fetch(feed, :api) do
+      {:ok, api} when api not in @known_feed_apis ->
+        [
+          "#{context} has unknown :api #{inspect(api)}; expected one of: #{Enum.join(@known_feed_apis, ", ")}."
+        ]
+
+      _ ->
+        []
+    end
+  end
+
+  defp positive_integer_errors(map, keys, context) do
+    Enum.flat_map(keys, fn key ->
+      case Map.fetch(map, key) do
+        {:ok, value} when not is_integer(value) or value < 1 ->
+          ["#{context} :#{key} must be a positive integer."]
+
+        _ ->
+          []
+      end
+    end)
   end
 
   defp handle_errors(site, path) do

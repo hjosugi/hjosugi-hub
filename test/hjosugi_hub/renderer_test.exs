@@ -167,7 +167,7 @@ defmodule HjosugiHub.RendererTest do
 
       assert radar =~ ~s(data-category="all")
       assert popular =~ ~s(data-category="github")
-      assert digest =~ "No scored radar items in the recent digest windows."
+      assert digest =~ "No ranked radar items in the last four weeks."
       assert not_found =~ "<title>404 - test-hub</title>"
       assert not_found =~ "No such file or directory."
       assert not_found =~ ~s(href="/hub/static/app.css?v=)
@@ -317,7 +317,7 @@ defmodule HjosugiHub.RendererTest do
     end
   end
 
-  test "export writes digest page ranked by score times weight" do
+  test "export writes digest page with votes, topics, and other feeds" do
     out_dir =
       Path.join(System.tmp_dir!(), "hjosugi-hub-renderer-#{System.unique_integer([:positive])}")
 
@@ -329,7 +329,8 @@ defmodule HjosugiHub.RendererTest do
       about: "Testing the static export.",
       links: [],
       projects: [],
-      skills: []
+      skills: [],
+      interest_tags: ["database"]
     }
 
     feeds = [
@@ -355,14 +356,34 @@ defmodule HjosugiHub.RendererTest do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     items = [
-      digest_item("boosted-top", "boosted", "Boosted score", 40, DateTime.add(now, -60, :second)),
-      digest_item("fresh-tie", "hacker-news", "Fresh tie", 50, DateTime.add(now, -120, :second)),
-      digest_item("older-tie", "hacker-news", "Older tie", 50, DateTime.add(now, -240, :second)),
-      digest_item("low", "hacker-news", "Low weighted", 10, DateTime.add(now, -300, :second)),
-      digest_item("nil-score", "boosted", "Nil score", nil, DateTime.add(now, -360, :second)),
+      digest_item(
+        "popular",
+        "hacker-news",
+        "Popular <story>",
+        500,
+        DateTime.add(now, -60, :second)
+      ),
+      digest_item(
+        "average",
+        "hacker-news",
+        "Average story",
+        50,
+        DateTime.add(now, -120, :second)
+      ),
+      digest_item("low", "hacker-news", "Low story", 10, DateTime.add(now, -300, :second)),
+      %{
+        digest_item("popular", "boosted", "Same link", nil, DateTime.add(now, -360, :second))
+        | id: "popular-copy",
+          tags: ["digest"]
+      },
+      %{
+        digest_item("topic", "boosted", "On topic", nil, DateTime.add(now, -400, :second))
+        | tags: ["database"]
+      },
+      digest_item("no-signal", "boosted", "No signal", nil, DateTime.add(now, -420, :second)),
       digest_item(
         "too-old",
-        "boosted",
+        "hacker-news",
         "Too old",
         200,
         DateTime.add(now, -29 * 24 * 60 * 60, :second)
@@ -376,15 +397,16 @@ defmodule HjosugiHub.RendererTest do
 
       assert digest =~ "<title>Weekly digest - test-hub</title>"
       assert digest =~ ~s(<a class="nav-link active" href="../digest/">digest/</a>)
-      assert digest =~ "Top radar items ranked by score * feed weight"
-      assert digest =~ "Items without a numeric score are excluded from digest rankings"
+      assert digest =~ "Ranked by votes within each feed"
+      assert digest =~ "at most 4 items per aggregator and 2 per other feed"
       assert digest =~ "Last 7 days"
-      assert digest =~ "score 40 * weight 2"
-      assert digest =~ "score 50 * weight 1.3"
-      assert digest =~ ~s(title="score * feed weight">80</span>)
-      assert digest =~ ~s(title="score * feed weight">65</span>)
-      assert_in_order(digest, ["Boosted score", "Fresh tie", "Older tie", "Low weighted"])
-      refute digest =~ "Nil score"
+      assert digest =~ ~s(title="votes on hacker-news">▲ 500 pts</span>)
+      assert digest =~ "also on: boosted"
+      assert digest =~ "topics: database"
+
+      # (5/6 + 0.3) * 1.3 for the shared top story, then 0.7 * 2.0 for the topic.
+      assert_in_order(digest, ["Popular &lt;story&gt;", "On topic", "Average story", "Low story"])
+      refute digest =~ "No signal"
       refute digest =~ "Too old"
     after
       File.rm_rf(out_dir)

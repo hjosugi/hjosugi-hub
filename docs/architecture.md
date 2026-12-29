@@ -32,18 +32,25 @@ JSON payloads, `health.json`, `robots.txt`, and static assets into `public/`.
 
 `HjosugiHub.Config` loads and validates the human-editable site and feed config.
 
-`HjosugiHub.Fetcher` performs HTTP requests with conditional feed metadata.
+`HjosugiHub.Fetcher` performs HTTP requests with conditional feed metadata and
+hands the body to the parser for that source.
 `HjosugiHub.Fetcher.Behaviour` keeps tests and alternate fetchers explicit.
 
 `HjosugiHub.FeedParser` normalizes feed XML into item structs and extracts
 source metadata such as authors, categories, links, scores, and publication
-times.
+times. Scores are only read from aggregators.
+
+`HjosugiHub.HackerNews` builds the search API request for feeds with
+`api: "hacker-news"` and turns the JSON answer into item structs. It looks back
+over several days so that points of cached stories are refreshed.
 
 `HjosugiHub.Collector` coordinates fetch concurrency, converts per-feed results
-into a report, and preserves feed state for conditional requests.
+into a report, and preserves feed state for conditional requests. It sends
+validators only for sources that still have cached items.
 
 `HjosugiHub.Store` is the cache and JSON boundary. It reads legacy cache entries
-safely, merges items by stable id, sorts them, and writes public JSON.
+safely, merges items by stable id, sorts them, applies the per-feed
+`:max_items`, and writes public JSON.
 
 `HjosugiHub.Renderer` is the export entry point. It renders the page templates
 inside the shared layout and writes them with the public radar JSON, CSP, asset
@@ -52,8 +59,9 @@ comes from three modules it calls:
 
 - `HjosugiHub.Syndication` builds the Atom feed, the JSON Feed, and the OPML
   list of followed sources.
-- `HjosugiHub.Digest` ranks scored items into the weekly windows shown on
-  `/digest/`.
+- `HjosugiHub.Digest` ranks items into the weekly windows shown on `/digest/`
+  by votes relative to their feed, the site's `:interest_tags`, and the number of
+  feeds that carried the link, with a limit per feed.
 - `HjosugiHub.Health` summarizes the export and the last collection run as
   `health.json`.
 
@@ -92,6 +100,10 @@ rolling `hjosugi-hub-items-` restore key. `mix hub.collect` merges new feed item
 with that restored cache, then writes the updated cache and public JSON. A cache
 miss is valid: export still succeeds with whatever the current collection run
 can fetch.
+
+`radar-cache/feed-state.term` is restored by a separate step, because changing
+the path list of a cache step makes its earlier entries unreachable. It carries
+the ETags and the consecutive failure counts from one run to the next.
 
 The static export never reads from GitHub Pages. It is deterministic from the
 checked-out config, restored cache, current collection result, templates, and

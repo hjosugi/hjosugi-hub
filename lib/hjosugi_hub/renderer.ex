@@ -93,7 +93,7 @@ defmodule HjosugiHub.Renderer do
       avatar_url: Config.avatar_url(site),
       kofun: Kofun.pet_html(),
       items: public_items,
-      digest_sections: Digest.sections(public_items, now),
+      digest_sections: digest_sections(site, feeds, public_items, now),
       generated_at: now,
       generated_text: Calendar.strftime(now, "%Y-%m-%d %H:%M UTC"),
       year: now.year,
@@ -101,6 +101,13 @@ defmodule HjosugiHub.Renderer do
       asset_version: asset_version(),
       content_security_policy: @content_security_policy
     }
+  end
+
+  defp digest_sections(site, feeds, public_items, now) do
+    Digest.sections(public_items, now,
+      interest_tags: Map.get(site, :interest_tags, []),
+      feed_tags: Map.new(feeds, &{&1.id, Map.get(&1, :tags, [])})
+    )
   end
 
   defp featured_first(projects) do
@@ -229,7 +236,7 @@ defmodule HjosugiHub.Renderer do
       path: "digest/",
       title: "Weekly digest - #{site.handle}",
       description:
-        "Top recent radar items ranked by score multiplied by feed weight for #{site.handle}.",
+        "Recent radar items ranked by votes, topics, and how many feeds carried them, for #{site.handle}.",
       footer: "weekly static digest from public radar data"
     }
   end

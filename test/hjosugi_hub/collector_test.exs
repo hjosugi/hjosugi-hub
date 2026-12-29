@@ -205,6 +205,39 @@ defmodule HjosugiHub.CollectorTest do
            }
   end
 
+  test "asks for the full feed when its cached items are gone" do
+    feed = %{id: "lost", name: "Lost Feed", url: "https://example.com/lost.xml"}
+
+    fetcher = fn fetched_feed, _timeout_ms, validators ->
+      assert validators == %{}
+      {:ok, [item(fetched_feed, "lost-1")], 200, %{etag: ~s("new")}}
+    end
+
+    result =
+      Collector.collect([feed],
+        existing: [],
+        feed_state: %{"lost" => %{etag: ~s("old"), consecutive_failures: 2}},
+        fetcher: fetcher,
+        timeout_ms: 1,
+        workers: 1
+      )
+
+    assert [%Item{id: "lost-1"}] = result.items
+    assert result.feed_state["lost"].etag == ~s("new")
+  end
+
+  test "keeps at most :max_items per collected feed" do
+    busy = %{id: "busy", name: "Busy", url: "https://example.com/busy.xml", max_items: 2}
+    fetcher = fn feed, _timeout_ms -> {:ok, for(n <- 1..5, do: item(feed, "busy-#{n}")), 200} end
+
+    # A run limited with --only does not know the other feeds' limits.
+    other = for n <- 1..3, do: item(%{id: "other", name: "Other"}, "other-#{n}")
+
+    result = Collector.collect([busy], existing: other, fetcher: fetcher, timeout_ms: 1)
+
+    assert Enum.frequencies_by(result.items, & &1.source_id) == %{"busy" => 2, "other" => 3}
+  end
+
   test "retries transient failures inside the feed worker" do
     {:ok, attempts} = Agent.start_link(fn -> 0 end)
 
@@ -271,8 +304,11 @@ defmodule HjosugiHub.CollectorTest do
       {:error, "still down", 503}
     end
 
+    cached = [item(feed, "flaky-cached")]
+
     failed =
       Collector.collect([feed],
+        existing: cached,
         feed_state: %{
           "flaky" => %{
             etag: ~s("old"),
@@ -288,7 +324,7 @@ defmodule HjosugiHub.CollectorTest do
         stale_failure_threshold: 3
       )
 
-    assert failed.items == []
+    assert Enum.map(failed.items, & &1.id) == ["flaky-cached"]
     assert failed.report.status == "critical"
     assert failed.report.failed_sources == 1
     assert failed.report.stale_sources == 1
@@ -319,6 +355,7 @@ defmodule HjosugiHub.CollectorTest do
 
     recovered =
       Collector.collect([feed],
+        existing: cached,
         feed_state: failed.feed_state,
         fetcher: success_fetcher,
         timeout_ms: 1,
@@ -327,7 +364,7 @@ defmodule HjosugiHub.CollectorTest do
         stale_failure_threshold: 3
       )
 
-    assert [%Item{id: "flaky-ok"}] = recovered.items
+    assert recovered.items |> Enum.map(& &1.id) |> Enum.sort() == ["flaky-cached", "flaky-ok"]
     assert recovered.report.status == "ok"
     assert recovered.report.failed_sources == 0
     assert recovered.report.stale_sources == 0
