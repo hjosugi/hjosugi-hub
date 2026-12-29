@@ -10,7 +10,7 @@ defmodule HjosugiHub.Renderer do
 
   require EEx
 
-  alias HjosugiHub.{Config, Digest, Health, HTML, Kofun, Store, Syndication, Util}
+  alias HjosugiHub.{Config, Digest, DigestArchive, Health, HTML, Kofun, Store, Syndication, Util}
 
   @template_dir Path.expand("../../priv/static_site/templates", __DIR__)
   @asset_dir Path.expand("../../priv/static_site/assets", __DIR__)
@@ -35,14 +35,18 @@ defmodule HjosugiHub.Renderer do
   # Pages listed in the primary navigation and the sitemap, as {page id, path}.
   @nav_pages [radar: "radar/", popular: "popular/", digest: "digest/", friends: "friends/"]
   @radar_footer "RSS data is refreshed by GitHub Actions"
+  @digest_footer "weekly static digest from public radar data"
 
   # `layout` is the shared document chrome (head, site header, footer); every
-  # other template renders only its page's <main> and is wrapped by it.
+  # other template renders only its page's <main> and is wrapped by it, apart
+  # from `digest_items`, the ranked list that the digest pages share.
   for {name, file} <- [
         layout: "layout",
         index: "index",
         radar: "radar",
         digest: "digest",
+        digest_week: "digest_week",
+        digest_items: "digest_items",
         friends: "friends",
         not_found: "404"
       ] do
@@ -55,9 +59,9 @@ defmodule HjosugiHub.Renderer do
   end
 
   def export(site, feeds, items, out_dir, base_url \\ "", opts \\ []) do
-    public_feeds = enabled_public_feeds(feeds)
-    public_items = public_items(items, public_feeds)
-    assigns = build_assigns(site, public_feeds, public_items, base_url)
+    public_feeds = Config.public_feeds(feeds)
+    public_items = Store.public_items(items, public_feeds)
+    assigns = build_assigns(site, public_feeds, public_items, base_url, opts)
 
     write_pages(out_dir, assigns)
     write_radar_data(out_dir, assigns)
@@ -67,23 +71,9 @@ defmodule HjosugiHub.Renderer do
     :ok
   end
 
-  defp enabled_public_feeds(feeds) do
-    feeds
-    |> Enum.filter(&(Map.get(&1, :enabled, true) && Map.get(&1, :public, true)))
-    |> Enum.sort_by(&Map.get(&1, :name, ""))
-  end
-
-  defp public_items(items, feeds) do
-    weights = Map.new(feeds, fn feed -> {feed.id, Config.feed_weight(feed)} end)
-
-    items
-    |> Enum.filter(&Map.has_key?(weights, &1.source_id))
-    |> Store.public_items()
-    |> Enum.map(fn item -> Map.put(item, :weight, Map.fetch!(weights, item.source_id)) end)
-  end
-
-  defp build_assigns(site, feeds, public_items, base_url) do
+  defp build_assigns(site, feeds, public_items, base_url, opts) do
     now = DateTime.utc_now()
+    interest_tags = Map.get(site, :interest_tags, [])
 
     %{
       site: site,
@@ -93,7 +83,9 @@ defmodule HjosugiHub.Renderer do
       avatar_url: Config.avatar_url(site),
       kofun: Kofun.pet_html(),
       items: public_items,
-      digest_sections: digest_sections(site, feeds, public_items, now),
+      last_7_days: Digest.last_7_days(public_items, now, interest_tags),
+      digest_weeks:
+        DigestArchive.weeks(Keyword.get(opts, :digests), public_items, now, interest_tags),
       generated_at: now,
       generated_text: Calendar.strftime(now, "%Y-%m-%d %H:%M UTC"),
       year: now.year,
@@ -101,13 +93,6 @@ defmodule HjosugiHub.Renderer do
       asset_version: asset_version(),
       content_security_policy: @content_security_policy
     }
-  end
-
-  defp digest_sections(site, feeds, public_items, now) do
-    Digest.sections(public_items, now,
-      interest_tags: Map.get(site, :interest_tags, []),
-      feed_tags: Map.new(feeds, &{&1.id, Map.get(&1, :tags, [])})
-    )
   end
 
   defp featured_first(projects) do
@@ -126,12 +111,24 @@ defmodule HjosugiHub.Renderer do
     write_page(out_dir, assigns, :popular, &radar_template/1, radar_scope(assigns, "github"))
 
     write_page(out_dir, assigns, :digest, &digest_template/1)
+    write_digest_weeks(out_dir, assigns)
     write_page(out_dir, assigns, :friends, &friends_template/1)
 
     # GitHub Pages serves 404.html for any missing path at any depth, so its
     # links are rooted at the site path instead of being relative.
     not_found_root = %{root: not_found_root(assigns.base_url)}
     write_page(out_dir, assigns, :not_found, &not_found_template/1, not_found_root)
+  end
+
+  # Every week keeps its own page, linked to the weeks before and after it.
+  defp write_digest_weeks(out_dir, %{digest_weeks: weeks} = assigns) do
+    [nil | weeks]
+    |> Enum.zip(weeks)
+    |> Enum.zip(Enum.drop(weeks, 1) ++ [nil])
+    |> Enum.each(fn {{newer, week}, older} ->
+      overrides = %{week: week, newer: newer, older: older}
+      write_page(out_dir, assigns, {:digest, week}, &digest_week_template/1, overrides)
+    end)
   end
 
   defp write_page(out_dir, assigns, page, template, overrides \\ %{}) do
@@ -148,9 +145,8 @@ defmodule HjosugiHub.Renderer do
     if path == "" or String.ends_with?(path, "/"), do: path <> "index.html", else: path
   end
 
-  # `root` is the relative path from a page back to the site root. Pages live
-  # at the root or one directory below it.
-  defp page_root(path), do: if(String.ends_with?(path, "/"), do: "../", else: "")
+  # `root` is the relative path from a page back to the site root.
+  defp page_root(path), do: String.duplicate("../", length(String.split(path, "/")) - 1)
 
   defp page_assigns(assigns, page, overrides) do
     metadata = page_metadata(assigns, page)
@@ -164,7 +160,7 @@ defmodule HjosugiHub.Renderer do
       metadata
       |> Map.put_new(:modules, [])
       |> Map.merge(%{
-        id: page,
+        id: page_id(page),
         url: Util.absolute_url(assigns.base_url, metadata.path),
         image_url: Util.absolute_url(assigns.base_url, @og_image_path),
         image_alt: "#{Map.get(assigns.site, :display_name, assigns.site.handle)} mascot",
@@ -175,6 +171,10 @@ defmodule HjosugiHub.Renderer do
 
     Map.put(assigns, :page, page)
   end
+
+  # The digest of one week is `{:digest, week}` and belongs to the digest page.
+  defp page_id({id, _data}), do: id
+  defp page_id(id), do: id
 
   # Absolute when the public base URL is known, otherwise relative to the page.
   defp public_href(%{base_url: ""} = assigns, path), do: assigns.root <> path
@@ -199,6 +199,19 @@ defmodule HjosugiHub.Renderer do
   end
 
   defp nav_pages, do: @nav_pages
+
+  defp digest_week_path(week), do: "digest/#{week.id}/"
+
+  # "Dec 21 - 27, 2026", repeating the month and the year only when they change.
+  defp week_dates(%{start_date: first, end_date: last}) do
+    first_format = if first.year == last.year, do: "%b %-d", else: "%b %-d, %Y"
+    last_format = if first.month == last.month, do: "%-d, %Y", else: "%b %-d, %Y"
+    Calendar.strftime(first, first_format) <> " - " <> Calendar.strftime(last, last_format)
+  end
+
+  defp discussion_label(%{comments: nil, source_name: name}), do: "comments on #{name}"
+  defp discussion_label(%{comments: 1, source_name: name}), do: "1 comment on #{name}"
+  defp discussion_label(%{comments: count, source_name: name}), do: "#{count} comments on #{name}"
 
   # Each page's own metadata: where it lives, its <title> and description, the
   # footer note, and any extra script modules (`modules`) it loads.
@@ -236,8 +249,18 @@ defmodule HjosugiHub.Renderer do
       path: "digest/",
       title: "Weekly digest - #{site.handle}",
       description:
-        "Recent radar items ranked by votes, topics, and how many feeds carried them, for #{site.handle}.",
-      footer: "weekly static digest from public radar data"
+        "The last 7 days on #{site.handle}'s technical radar, ranked by votes, topics, and how many feeds carried an item, and every past week.",
+      footer: @digest_footer
+    }
+  end
+
+  defp page_metadata(%{site: site}, {:digest, week}) do
+    %{
+      path: digest_week_path(week),
+      title: "Weekly digest #{week.id} - #{site.handle}",
+      description:
+        "Top items on #{site.handle}'s technical radar from #{week.start_date} to #{week.end_date}.",
+      footer: @digest_footer
     }
   end
 
@@ -391,7 +414,7 @@ defmodule HjosugiHub.Renderer do
     File.write!(Path.join(out_dir, "robots.txt"), robots(base_url))
 
     if base_url != "" do
-      File.write!(Path.join(out_dir, "sitemap.xml"), sitemap(base_url))
+      File.write!(Path.join(out_dir, "sitemap.xml"), sitemap(base_url, assigns.digest_weeks))
     end
   end
 
@@ -449,7 +472,7 @@ defmodule HjosugiHub.Renderer do
       #{mascot}
       <text x="500" y="280" fill="#d9f7ea" #{font} font-size="80" font-weight="700">#{HTML.escape(Map.get(site, :handle, "hjosugi-hub"))}</text>
       <text x="504" y="348" fill="#71f6bd" #{font} font-size="36">~/radar</text>
-      <text x="504" y="412" fill="#86a99c" #{font} font-size="36">#{HTML.escape(Util.truncate(Map.get(site, :headline, "Technical radar"), 64))}</text>
+      <text x="504" y="412" fill="#86a99c" #{font} font-size="36">#{HTML.escape(Util.summarize(Map.get(site, :headline, "Technical radar"), 64))}</text>
     </svg>
     """
   end
@@ -457,9 +480,9 @@ defmodule HjosugiHub.Renderer do
   defp robots(""), do: "User-agent: *\nAllow: /\n"
   defp robots(base_url), do: "User-agent: *\nAllow: /\nSitemap: #{base_url}/sitemap.xml\n"
 
-  defp sitemap(base_url) do
+  defp sitemap(base_url, digest_weeks) do
     urls =
-      ["" | Keyword.values(@nav_pages)]
+      ["" | Keyword.values(@nav_pages) ++ Enum.map(digest_weeks, &digest_week_path/1)]
       |> Enum.map_join("\n", &"  <url><loc>#{base_url}/#{&1}</loc></url>")
 
     """

@@ -51,7 +51,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
-      - run: mix hub.export --out public
+      - run: mix hub.export --out public --digests e2e/fixtures/digests
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test

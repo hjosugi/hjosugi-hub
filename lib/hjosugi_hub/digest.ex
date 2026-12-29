@@ -1,25 +1,24 @@
 defmodule HjosugiHub.Digest do
   @moduledoc """
-  Weekly ranking behind the /digest/ page.
+  Ranks the radar items of a period for the digest pages.
 
-  Public items are grouped into 7-day windows counted back from the export
-  time. An item needs at least one signal to be ranked:
+  An item needs at least one signal to be ranked:
 
-    * votes, as its position among the voted items of the same feed and window,
+    * votes, as its position among the voted items of the same feed and period,
       because raw points only compare within one feed
-    * topics from the site's `:interest_tags`, ignoring the tags its feed puts
-      on every item
+    * topics from the site's `:interest_tags` that its title or text is about
     * other feeds that carried the same link
 
-  The signals are added up and multiplied by the feed weight. Each window keeps
+  The signals are added up and multiplied by the feed weight. Each period keeps
   the top items with a limit per feed, so one busy feed cannot fill it.
+
+  `HjosugiHub.DigestArchive` stores the sections of finished weeks.
   """
 
-  alias HjosugiHub.{PublicItem, Util}
+  alias HjosugiHub.{PublicItem, Tagger, Util}
 
-  @week_count 4
-  @items_per_week 10
-  @window_seconds 7 * 24 * 60 * 60
+  @items_per_section 10
+  @day_seconds 24 * 60 * 60
 
   @aggregator_limit 4
   @feed_limit 2
@@ -31,59 +30,64 @@ defmodule HjosugiHub.Digest do
   @feed_bonus 0.3
   @max_other_feeds 2
 
-  @doc """
-  Non-empty digest windows, most recent first.
-
-  Options: `:interest_tags`, a list of tags, and `:feed_tags`, a map from feed
-  id to the tags configured for that feed.
-  """
-  def sections(public_items, generated_at, opts \\ []) do
-    interests = opts |> Keyword.get(:interest_tags, []) |> tag_set()
-
-    feed_tags =
-      opts |> Keyword.get(:feed_tags, %{}) |> Map.new(fn {id, t} -> {id, tag_set(t)} end)
-
-    by_window = Enum.group_by(public_items, &window_index(&1, generated_at))
-
-    for index <- 0..(@week_count - 1),
-        ranked = by_window |> Map.get(index, []) |> rank(interests, feed_tags),
-        ranked != [] do
-      end_at = DateTime.add(generated_at, -index * @window_seconds, :second)
-      start_at = DateTime.add(end_at, -@window_seconds, :second)
-
-      %{
-        index: index,
-        label: label(index),
-        period: "#{date(start_at)} - #{date(end_at)} UTC",
-        items: ranked |> limit_feeds() |> Enum.take(@items_per_week) |> entries()
-      }
-    end
+  @doc "The seven days before `now`."
+  def last_7_days(public_items, now, interest_tags) do
+    entries(public_items, DateTime.add(now, -7 * @day_seconds, :second), now, interest_tags)
   end
 
-  @doc "How many items one feed can have in a window, as `{aggregator, other}`."
+  @doc """
+  The ISO week (Monday to Sunday, UTC) that starts on `monday`, as a map with
+  its `:id`, first and last day, and ranked `:items`.
+  """
+  def week(public_items, %Date{} = monday, interest_tags) do
+    start_at = DateTime.new!(monday, ~T[00:00:00], "Etc/UTC")
+    end_at = DateTime.add(start_at, 7 * @day_seconds, :second)
+
+    %{
+      id: week_id(monday),
+      start_date: monday,
+      end_date: Date.add(monday, 6),
+      items: entries(public_items, start_at, end_at, interest_tags)
+    }
+  end
+
+  @doc ~S(Identifier of the ISO week a date falls in, such as "2026-W52".)
+  def week_id(date) do
+    {year, week} = date |> Date.to_erl() |> :calendar.iso_week_number()
+    "#{year}-W#{week |> Integer.to_string() |> String.pad_leading(2, "0")}"
+  end
+
+  @doc "How many items one feed can have in a section, as `{aggregator, other}`."
   def feed_limits, do: {@aggregator_limit, @feed_limit}
 
-  # Which window an item falls in; nil when it is in the future or too old.
-  defp window_index(item, generated_at) do
-    age = DateTime.diff(generated_at, Util.item_time(item), :second)
+  defp entries(public_items, start_at, end_at, interest_tags) do
+    interests = [interest_tags] |> Util.merge_tags() |> MapSet.new()
 
-    if age >= 0 and age < @week_count * @window_seconds do
-      div(age, @window_seconds)
-    end
+    public_items
+    |> Enum.filter(&in_period?(Util.item_time(&1), start_at, end_at))
+    |> rank(interests)
+    |> limit_feeds()
+    |> Enum.take(@items_per_section)
+    |> Enum.with_index(1)
+    |> Enum.map(&entry/1)
+  end
+
+  defp in_period?(time, start_at, end_at) do
+    DateTime.compare(time, start_at) != :lt and DateTime.compare(time, end_at) == :lt
   end
 
   # Ties fall back to raw score, recency, then stable text keys so the order
   # never depends on the input order.
-  defp rank(items, interests, feed_tags) do
+  defp rank(items, interests) do
     scores = scores_by_feed(items)
 
     items
-    |> Enum.map(&signals(&1, scores, interests, feed_tags))
+    |> Enum.map(&signals(&1, scores, interests))
     |> Enum.filter(&(&1.votes || &1.topics != [] || &1.other_feeds != []))
     |> Enum.sort_by(fn %{item: item} = signals ->
       {
         -rank_score(signals),
-        -(Map.get(item, :score) || 0),
+        -(signals.score || 0),
         -DateTime.to_unix(Util.item_time(item)),
         String.downcase(PublicItem.title(item)),
         Util.trim(Map.get(item, :source_id)),
@@ -94,30 +98,33 @@ defmodule HjosugiHub.Digest do
   end
 
   defp scores_by_feed(items) do
-    for item <- items, source <- sources(item), is_number(source.score), reduce: %{} do
+    for item <- items, source <- voted_sources(item), reduce: %{} do
       scores -> Map.update(scores, source.source_id, [source.score], &[source.score | &1])
     end
   end
 
-  defp signals(item, scores, interests, feed_tags) do
-    sources = sources(item)
+  # Votes count from the feed where the item stands best, which is not always
+  # the feed it is listed under.
+  defp signals(item, scores, interests) do
+    best =
+      item
+      |> voted_sources()
+      |> Enum.map(&{percentile(&1.score, Map.fetch!(scores, &1.source_id)), &1})
+      |> Enum.max_by(&elem(&1, 0), fn -> {nil, %{score: nil, source_name: nil}} end)
+
+    {votes, source} = best
 
     %{
       item: item,
-      votes: votes(sources, scores),
-      topics: topics(item, sources, interests, feed_tags),
-      other_feeds: other_feeds(item, sources)
+      votes: votes,
+      score: source.score,
+      score_source: source.source_name,
+      topics: topics(item, interests),
+      other_feeds: PublicItem.other_feeds(item)
     }
   end
 
-  # The best standing among the feeds that carried the link, or nil when none
-  # of them reports votes.
-  defp votes(sources, scores) do
-    sources
-    |> Enum.filter(&is_number(&1.score))
-    |> Enum.map(&percentile(&1.score, Map.fetch!(scores, &1.source_id)))
-    |> Enum.max(fn -> nil end)
-  end
+  defp voted_sources(item), do: item |> PublicItem.sources() |> Enum.filter(&is_number(&1.score))
 
   # Share of the feed's items below this one, counting ties as half, so a lone
   # voted item lands in the middle instead of at the top.
@@ -128,22 +135,14 @@ defmodule HjosugiHub.Digest do
     (below + equal / 2) / length(scores)
   end
 
-  defp topics(item, sources, interests, feed_tags) do
-    always_present =
-      Enum.reduce(sources, MapSet.new(), fn source, acc ->
-        MapSet.union(acc, Map.get(feed_tags, source.source_id, MapSet.new()))
-      end)
-
+  # Detected from the item itself: its `:tags` also hold the ones its feed puts
+  # on every item, which say nothing about this one.
+  defp topics(item, interests) do
     item
-    |> PublicItem.tags()
-    |> Enum.filter(&(MapSet.member?(interests, &1) and not MapSet.member?(always_present, &1)))
-  end
-
-  defp other_feeds(item, sources) do
-    sources
-    |> Enum.reject(&(&1.source_id == Map.get(item, :source_id)))
-    |> Enum.uniq_by(& &1.source_id)
-    |> Enum.map(&source_name/1)
+    |> Map.get(:title)
+    |> Tagger.detect(Map.get(item, :content) || Map.get(item, :summary))
+    |> Enum.filter(&MapSet.member?(interests, &1))
+    |> Enum.sort()
   end
 
   defp rank_score(%{item: item} = signals) do
@@ -173,50 +172,27 @@ defmodule HjosugiHub.Digest do
   defp feed_limit(%{source_kind: "aggregator"}), do: @aggregator_limit
   defp feed_limit(_item), do: @feed_limit
 
-  defp entries(ranked) do
-    for {%{item: item} = signals, rank} <- Enum.with_index(ranked, 1) do
-      voted = item |> sources() |> Enum.filter(&is_number(&1.score))
-      top_voted = Enum.max_by(voted, & &1.score, fn -> nil end)
+  defp entry({%{item: item} = signals, rank}) do
+    discussions = PublicItem.discussions(item)
+    discussed_on = Enum.map(discussions, & &1.source_name)
 
-      %{
-        rank: rank,
-        title: PublicItem.title(item),
-        url: PublicItem.url(item),
-        summary: PublicItem.summary(item),
-        source_name: source_name(item),
-        tags: PublicItem.tags(item),
-        item_date: date(Util.item_time(item)),
-        score: top_voted && top_voted.score,
-        score_source: top_voted && source_name(top_voted),
-        topics: signals.topics,
-        other_feeds: signals.other_feeds,
-        rank_score: rank_score(signals)
-      }
-    end
+    %{
+      rank: rank,
+      title: PublicItem.title(item),
+      url: PublicItem.url(item),
+      summary: PublicItem.summary(item),
+      source_name: PublicItem.source_name(item),
+      item_date: Calendar.strftime(Util.item_time(item), "%Y-%m-%d"),
+      score: signals.score,
+      score_source: signals.score_source,
+      tags: PublicItem.tags(item),
+      topics: signals.topics,
+      # Feeds with a comment thread are already named by the link to it.
+      other_feeds: signals.other_feeds -- discussed_on,
+      discussions: discussions
+    }
   end
-
-  # Grouped items list every feed that carried the link, the item's own included.
-  defp sources(item) do
-    case Map.get(item, :sources) do
-      [_ | _] = sources -> sources
-      _ -> [Map.merge(%{source_id: nil, source_name: nil, score: nil}, item)]
-    end
-  end
-
-  defp source_name(source) do
-    case Util.trim(Map.get(source, :source_name)) do
-      "" -> Util.trim(Map.get(source, :source_id))
-      name -> name
-    end
-  end
-
-  defp tag_set(tags), do: [tags] |> Util.merge_tags() |> MapSet.new()
 
   defp weight(%{weight: weight}) when is_number(weight), do: weight
   defp weight(_item), do: 1.0
-
-  defp label(0), do: "Last 7 days"
-  defp label(index), do: "#{index * 7 + 1}-#{(index + 1) * 7} days ago"
-
-  defp date(datetime), do: Calendar.strftime(datetime, "%Y-%m-%d")
 end

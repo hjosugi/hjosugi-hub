@@ -26,6 +26,9 @@ defmodule HjosugiHub.CLI do
     Keyword.get(opts, :cache, Keyword.get(opts, :data, default))
   end
 
+  @doc "Directory of the archived weekly digests."
+  def digests_dir(opts), do: Keyword.get(opts, :digests, "digest-archive")
+
   def env_int(name, default) do
     case System.get_env(name) do
       nil ->

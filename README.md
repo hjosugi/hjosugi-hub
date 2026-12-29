@@ -16,8 +16,12 @@ Requires Elixir 1.18 or newer.
 ```bash
 mix test
 mix hub.collect
+mix hub.digest
 mix hub.export --out public
 ```
+
+`mix hub.digest` is optional. It stores finished weekly digests in
+`digest-archive/`, where they outlive the item cache.
 
 Open `public/index.html` for the portfolio and `public/radar/index.html` for
 the searchable radar index. For the radar page, serve `public/` over HTTP so
@@ -48,6 +52,8 @@ as CI artifacts by the `e2e` job in [`.github/workflows/ci.yml`](.github/workflo
 - `config/feeds.exs`: RSS/Atom/YouTube feed sources, their ranking weight, and
   how many items each may keep. Hacker News is collected through its search API.
 - `radar-cache/`: generated local collection cache, ignored by Git
+- `digest-archive/`: finished weekly digests as JSON, kept on the
+  `digest-archive` branch and ignored on `main`
 - `radar-data/items.sample.json`: sample public radar JSON payload
 - `priv/static_site/templates/`: static HTML templates
 - `priv/static_site/assets/`: CSS and browser-side search JavaScript
@@ -65,9 +71,21 @@ server, no database, and no paid worker. The repository should be named
 Deployment is handled by [`.github/workflows/pages.yml`](.github/workflows/pages.yml):
 
 1. `mix test`
-2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1500`
-3. `mix hub.export --out public --base-url <GitHub Pages URL>`
-4. Deploys `public/` with `actions/deploy-pages`
+2. `mix hub.collect --timeout 20000 --workers 6 --max-items 2000`
+3. `mix hub.digest`, with the `digest-archive` branch checked out in
+   `digest-archive/`
+4. `mix hub.export --out public --base-url <GitHub Pages URL>`
+5. Deploys `public/` with `actions/deploy-pages`
+6. Commits new weekly digests to the `digest-archive` branch in a separate job,
+   the only one with write access to the repository
+
+A fork needs that branch before its first run:
+
+```bash
+git switch --orphan digest-archive
+git commit --allow-empty -m "Start the digest archive"
+git push origin digest-archive
+```
 
 Set it up once in GitHub:
 

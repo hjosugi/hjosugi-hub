@@ -7,7 +7,7 @@ defmodule HjosugiHub.Store do
   for rendering.
   """
 
-  alias HjosugiHub.{Item, JSON, Util}
+  alias HjosugiHub.{Config, Discussion, Item, JSON, Util}
 
   @future_published_at_tolerance_seconds 6 * 60 * 60
 
@@ -97,6 +97,20 @@ defmodule HjosugiHub.Store do
     kept
   end
 
+  @doc """
+  Public maps for the items of the given feeds, with the name and ranking weight
+  that each feed has in the current configuration.
+  """
+  def public_items(items, feeds) do
+    feeds = Map.new(feeds, &{&1.id, &1})
+
+    items
+    |> Enum.filter(&Map.has_key?(feeds, &1.source_id))
+    |> Enum.map(&%{&1 | source_name: Map.fetch!(feeds, &1.source_id).name})
+    |> public_items()
+    |> Enum.map(&Map.put(&1, :weight, Config.feed_weight(Map.fetch!(feeds, &1.source_id))))
+  end
+
   def public_items(items) do
     items
     |> Enum.map(fn %Item{} = item -> public_item(item) end)
@@ -150,6 +164,7 @@ defmodule HjosugiHub.Store do
     |> put_non_empty(:last_failure_at, Map.get(metadata, "last_failure_at"))
     |> put_non_empty(:last_status, Map.get(metadata, "last_status"))
     |> put_non_empty(:last_error, Map.get(metadata, "last_error"))
+    |> put_non_empty(:parsed_by, Map.get(metadata, "parsed_by"))
     |> put_non_negative_integer(:consecutive_failures, Map.get(metadata, "consecutive_failures"))
     |> put_integer(:last_response_code, Map.get(metadata, "last_response_code"))
   end
@@ -166,6 +181,7 @@ defmodule HjosugiHub.Store do
   # was serialized (e.g. :score) get their defaults instead of missing keys.
   defp normalize_item(%{} = item) do
     collected_at = Map.get(item, :collected_at)
+    {summary, content, thread} = split_discussion(item)
 
     %Item{
       id: Map.get(item, :id),
@@ -176,13 +192,39 @@ defmodule HjosugiHub.Store do
       url: Map.get(item, :url),
       author: Map.get(item, :author),
       image: Map.get(item, :image),
-      summary: resanitize(Map.get(item, :summary)),
-      content: resanitize(Map.get(item, :content)),
+      summary: summary,
+      content: content,
       published_at: clamp_published_at(Map.get(item, :published_at), collected_at),
       collected_at: collected_at,
       score: crowd_score(item),
+      discussion_url: thread.url,
+      comments: thread.comments,
       tags: Map.get(item, :tags, [])
     }
+  end
+
+  # Before items had their own fields for it, the comment thread was part of the
+  # text, and an empty text was cached as a placeholder sentence.
+  defp split_discussion(item) do
+    summary = cached_text(item, :summary)
+    content = cached_text(item, :content)
+    thread = %{url: Map.get(item, :discussion_url), comments: Map.get(item, :comments)}
+
+    if Map.get(item, :source_kind) == "aggregator" and is_nil(thread.url) do
+      {summary, summary_url, summary_comments} = Discussion.split(summary)
+      {content, url, comments} = Discussion.split(content)
+
+      {summary, content, %{url: url || summary_url, comments: comments || summary_comments}}
+    else
+      {summary, content, thread}
+    end
+  end
+
+  defp cached_text(item, key) do
+    case resanitize(Map.get(item, key)) do
+      "No summary provided by the source." -> ""
+      text -> text
+    end
   end
 
   # Only aggregators report votes. Older caches also hold numbers that were
@@ -212,6 +254,8 @@ defmodule HjosugiHub.Store do
       # freshly merged items, which can include a struct deserialized from the
       # cache before :score existed. Dot access would raise KeyError there.
       score: Map.get(item, :score),
+      discussion_url: Map.get(item, :discussion_url),
+      comments: Map.get(item, :comments),
       tags: Map.get(item, :tags, [])
     }
     |> put_non_empty(:normalized_url, Util.normalize_url(Map.get(item, :url)))
@@ -243,15 +287,18 @@ defmodule HjosugiHub.Store do
 
   defp public_item_group_key(_item, index), do: {:ungrouped, index}
 
-  defp merge_public_item_group([item]) do
-    Map.put(item, :sources, [public_item_source(item)])
-  end
-
+  # The first item represents the group; `:sources` keeps what differs by feed.
   defp merge_public_item_group([representative | _rest] = items) do
     representative
-    |> Map.put(:tags, Util.merge_tags(Enum.map(items, &Map.get(&1, :tags, []))))
-    |> Map.put(:image, first_non_empty(items, :image))
-    |> Map.put(:sources, Enum.map(items, &public_item_source/1))
+    |> Map.drop([:discussion_url, :comments])
+    |> Map.merge(%{
+      tags: Util.merge_tags(Enum.map(items, & &1.tags)),
+      image: first_non_empty(items, :image),
+      summary: first_non_empty(items, :summary) || "",
+      content: first_non_empty(items, :content),
+      score: first_non_empty(items, :score),
+      sources: Enum.map(items, &public_item_source/1)
+    })
   end
 
   defp public_item_source(item) do
@@ -263,7 +310,9 @@ defmodule HjosugiHub.Store do
       title: Map.get(item, :title),
       url: Map.get(item, :url),
       image: Map.get(item, :image),
-      score: Map.get(item, :score)
+      score: Map.get(item, :score),
+      discussion_url: Map.get(item, :discussion_url),
+      comments: Map.get(item, :comments)
     }
   end
 

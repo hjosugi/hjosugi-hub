@@ -141,12 +141,13 @@
   },
   %{
     id: "hacker-news",
-    name: "Hacker News Front Page",
+    name: "Hacker News",
     url: "https://hnrss.org/frontpage",
     api: "hacker-news",
     min_points: 200,
-    window_hours: 72,
-    # About 23 stories a day, enough for the four weeks shown in the digest.
+    # A digest week is archived up to ten days after it began. Two weeks keep
+    # its votes fresh until then, even when some daily runs fail.
+    window_hours: 336,
     max_items: 650,
     kind: "aggregator",
     enabled: true,

@@ -22,7 +22,7 @@ defmodule HjosugiHub.Collector do
     started_at = DateTime.utc_now()
     enabled = Enum.filter(feeds, &Map.get(&1, :enabled, true))
     source_limits = Map.new(feeds, &{&1.id, Config.feed_max_items(&1)})
-    request_state = Map.take(normalize_feed_state(feed_state), cached_source_ids(existing))
+    request_state = reusable_state(feed_state, existing)
 
     # Feeds are network-bound, so fetch them in parallel: each runs in its own
     # lightweight process, capped at `workers` at a time. A slow or hung feed is
@@ -76,10 +76,21 @@ defmodule HjosugiHub.Collector do
     %{items: items, fresh_items: fresh_items, feed_state: next_feed_state, report: report}
   end
 
-  # Validators are only sent for sources with cached items. The item cache can be
-  # lost while the feed state survives, and a "not modified" answer would then
-  # leave the source empty until its next post.
-  defp cached_source_ids(items), do: items |> Enum.map(& &1.source_id) |> Enum.uniq()
+  # A "not modified" answer only helps when the cached items can stay as they
+  # are. Ask for the whole feed when the item cache was lost, and once after an
+  # update, since a new version may read the same feed differently.
+  defp reusable_state(feed_state, existing) do
+    cached = MapSet.new(existing, & &1.source_id)
+
+    feed_state
+    |> normalize_feed_state()
+    |> Map.filter(fn {feed_id, state} ->
+      MapSet.member?(cached, feed_id) and Map.get(state, :parsed_by) == version()
+    end)
+  end
+
+  @doc "Version that is recorded with the state of every feed it has parsed."
+  def version, do: :hjosugi_hub |> Application.spec(:vsn) |> to_string()
 
   defp normalize_result(feed, {:ok, {{:ok, items, status}, retries}}),
     do: {feed, {:ok, items, status, %{}}, retries}
@@ -238,7 +249,8 @@ defmodule HjosugiHub.Collector do
         last_checked_at: DateTime.to_iso8601(checked_at),
         last_success_at: DateTime.to_iso8601(checked_at),
         last_status: last_status,
-        last_response_code: response_code
+        last_response_code: response_code,
+        parsed_by: version()
       })
 
     Map.put(state, feed.id, next)
@@ -290,6 +302,7 @@ defmodule HjosugiHub.Collector do
       |> put_non_empty(:last_failure_at, Map.get(metadata, :last_failure_at))
       |> put_non_empty(:last_status, Map.get(metadata, :last_status))
       |> put_non_empty(:last_error, Map.get(metadata, :last_error))
+      |> put_non_empty(:parsed_by, Map.get(metadata, :parsed_by))
       |> put_non_negative_integer(:consecutive_failures, Map.get(metadata, :consecutive_failures))
       |> put_integer(:last_response_code, Map.get(metadata, :last_response_code))
     end)

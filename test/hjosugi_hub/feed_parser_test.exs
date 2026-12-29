@@ -225,6 +225,33 @@ defmodule HjosugiHub.FeedParserTest do
     assert item.score == 42
   end
 
+  test "takes the thread of aggregators from the comments element" do
+    xml = """
+    <rss version="2.0">
+      <channel>
+        <item>
+          <title>Shared story</title>
+          <link>https://example.com/story</link>
+          <guid>https://lobste.rs/s/abc</guid>
+          <comments>https://lobste.rs/s/abc/shared_story</comments>
+          <description>&lt;p&gt;&lt;a href="https://lobste.rs/s/abc"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+        </item>
+      </channel>
+    </rss>
+    """
+
+    feed = %{id: "lobsters", name: "Lobsters", url: "https://lobste.rs/rss", kind: "aggregator"}
+
+    assert {:ok, [item]} = FeedParser.parse(xml, feed)
+    assert item.discussion_url == "https://lobste.rs/s/abc/shared_story"
+    assert item.comments == nil
+    assert item.summary == ""
+
+    assert {:ok, [post]} = FeedParser.parse(xml, %{feed | kind: "blog"})
+    assert post.discussion_url == nil
+    assert post.summary == "Comments"
+  end
+
   test "parses namespaced RSS fields" do
     feed = %{
       id: "sample",

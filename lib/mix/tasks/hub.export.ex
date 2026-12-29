@@ -17,6 +17,7 @@ defmodule Mix.Tasks.Hub.Export do
         data: :string,
         out: :string,
         report: :string,
+        digests: :string,
         base_url: :string
       )
 
@@ -35,6 +36,7 @@ defmodule Mix.Tasks.Hub.Export do
 
     Renderer.export(site, feeds, items, out_dir, base_url,
       collection_report: collection_report,
+      digests: CLI.digests_dir(opts),
       feed_state: feed_state
     )
 

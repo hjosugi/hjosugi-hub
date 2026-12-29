@@ -161,7 +161,7 @@ defmodule HjosugiHub.CollectorTest do
     result =
       Collector.collect(feeds,
         existing: existing,
-        feed_state: %{"not-modified" => %{etag: ~s("old")}},
+        feed_state: %{"not-modified" => %{etag: ~s("old"), parsed_by: Collector.version()}},
         fetcher: StubFetcher,
         timeout_ms: 1,
         workers: 2,
@@ -216,7 +216,7 @@ defmodule HjosugiHub.CollectorTest do
     result =
       Collector.collect([feed],
         existing: [],
-        feed_state: %{"lost" => %{etag: ~s("old"), consecutive_failures: 2}},
+        feed_state: %{"lost" => %{etag: ~s("old"), parsed_by: Collector.version()}},
         fetcher: fetcher,
         timeout_ms: 1,
         workers: 1
@@ -224,6 +224,27 @@ defmodule HjosugiHub.CollectorTest do
 
     assert [%Item{id: "lost-1"}] = result.items
     assert result.feed_state["lost"].etag == ~s("new")
+  end
+
+  test "asks for the full feed again after an update" do
+    feed = %{id: "updated", name: "Updated Feed", url: "https://example.com/updated.xml"}
+
+    fetcher = fn fetched_feed, _timeout_ms, validators ->
+      assert validators == %{}
+      {:ok, [item(fetched_feed, "updated-1")], 200, %{etag: ~s("new")}}
+    end
+
+    result =
+      Collector.collect([feed],
+        existing: [item(feed, "updated-1")],
+        feed_state: %{"updated" => %{etag: ~s("old"), parsed_by: "0.0.1"}},
+        fetcher: fetcher,
+        timeout_ms: 1,
+        workers: 1
+      )
+
+    assert %{etag: ~s("new"), parsed_by: version} = result.feed_state["updated"]
+    assert version == Collector.version()
   end
 
   test "keeps at most :max_items per collected feed" do
@@ -312,6 +333,7 @@ defmodule HjosugiHub.CollectorTest do
         feed_state: %{
           "flaky" => %{
             etag: ~s("old"),
+            parsed_by: Collector.version(),
             consecutive_failures: 2,
             first_failure_at: "2026-06-18T00:00:00Z",
             last_success_at: "2026-06-17T00:00:00Z"

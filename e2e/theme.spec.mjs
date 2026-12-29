@@ -9,6 +9,7 @@ const PAGES = [
   { name: "radar", path: "/radar/", ready: ".radar-card" },
   { name: "popular", path: "/popular/", ready: ".radar-card" },
   { name: "digest", path: "/digest/", ready: "h1" },
+  { name: "digest-week", path: "/digest/2026-W01/", ready: ".radar-card" },
   { name: "friends", path: "/friends/", ready: ".char-card" },
 ];
 

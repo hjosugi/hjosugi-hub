@@ -15,6 +15,7 @@ config/feeds.exs
   -> HjosugiHub.Collector
   -> HjosugiHub.Store.merge_items
   -> radar-cache/items.term
+  -> HjosugiHub.DigestArchive.freeze -> digest-archive/<week>.json
   -> HjosugiHub.Renderer
   -> public/
 ```
@@ -24,8 +25,11 @@ fetches enabled sources concurrently, parses RSS/Atom/YouTube RSS into
 `HjosugiHub.Item` structs, merges fresh items with the previous cache, and writes
 `radar-cache/items.term`.
 
+`mix hub.digest` ranks weeks that ended at least three days ago and writes each
+of them once to `digest-archive/`.
+
 `mix hub.export` owns the static export phase. It reads `config/site.exs`,
-`config/feeds.exs`, and the local cache, then renders the portfolio, radar pages,
+`config/feeds.exs`, the local cache, and the digest archive, then renders the portfolio, radar pages,
 JSON payloads, `health.json`, `robots.txt`, and static assets into `public/`.
 
 ## Module Responsibilities
@@ -38,7 +42,10 @@ hands the body to the parser for that source.
 
 `HjosugiHub.FeedParser` normalizes feed XML into item structs and extracts
 source metadata such as authors, categories, links, scores, and publication
-times. Scores are only read from aggregators.
+times. Scores and comment threads are only read from aggregators.
+`HjosugiHub.XML` builds the element tree with OTP's SAX parser: `:xmerl_scan`
+needed up to a minute for feeds that carry whole articles as escaped HTML.
+`HjosugiHub.Discussion` takes the thread link out of the item text.
 
 `HjosugiHub.HackerNews` builds the search API request for feeds with
 `api: "hacker-news"` and turns the JSON answer into item structs. It looks back
@@ -46,7 +53,8 @@ over several days so that points of cached stories are refreshed.
 
 `HjosugiHub.Collector` coordinates fetch concurrency, converts per-feed results
 into a report, and preserves feed state for conditional requests. It sends
-validators only for sources that still have cached items.
+validators only for sources that still have cached items and were last parsed by
+the running version, so an update rereads every feed once.
 
 `HjosugiHub.Store` is the cache and JSON boundary. It reads legacy cache entries
 safely, merges items by stable id, sorts them, applies the per-feed
@@ -59,24 +67,28 @@ comes from three modules it calls:
 
 - `HjosugiHub.Syndication` builds the Atom feed, the JSON Feed, and the OPML
   list of followed sources.
-- `HjosugiHub.Digest` ranks items into the weekly windows shown on `/digest/`
-  by votes relative to their feed, the site's `:interest_tags`, and the number of
-  feeds that carried the link, with a limit per feed.
+- `HjosugiHub.Digest` ranks the items of a period by votes relative to their
+  feed, the site's `:interest_tags`, and the number of feeds that carried the
+  link, with a limit per feed. `/digest/` shows the last seven days.
+- `HjosugiHub.DigestArchive` keeps finished ISO weeks as JSON files. Each week
+  has a permanent page such as `/digest/2026-W52/`; until it is archived, the
+  page is computed from the cache.
 - `HjosugiHub.Health` summarizes the export and the last collection run as
   `health.json`.
 
-`HjosugiHub.PublicItem` holds the display fallbacks (title, summary, tags) that
-the feeds and the digest share.
+`HjosugiHub.PublicItem` holds the display fallbacks (title, summary, tags) and
+the comment thread links that the feeds and the digest share.
 
 `HjosugiHub.HTML`, `HjosugiHub.JSON`, `HjosugiHub.Util`, and
 `HjosugiHub.Tagger` are pure helpers for escaping, encoding, text cleanup, stable
-ids, dates, summaries, and tags.
+ids, dates, summaries, and tags. A topic tag needs a keyword in the title or
+several mentions in the text.
 
 `HjosugiHub.Kofun` and `HjosugiHub.Dochicken` generate inline pixel-art SVG used
 by the static pages.
 
-`Mix.Tasks.Hub.Collect` and `Mix.Tasks.Hub.Export` are the CLI shell around the
-collector and renderer. `HjosugiHub.CLI` centralizes shared option parsing.
+`Mix.Tasks.Hub.Collect`, `Mix.Tasks.Hub.Digest`, and `Mix.Tasks.Hub.Export` are
+the CLI shell around the collector, the digest archive, and the renderer. `HjosugiHub.CLI` centralizes shared option parsing.
 
 ## Public Boundary
 
@@ -91,6 +103,7 @@ Generated local state stays out of git:
 - `radar-cache/items.term`: rolling item cache restored by GitHub Actions cache.
 - `radar-cache/feed-state.term`: per-feed conditional request metadata.
 - `radar-cache/collection-report.json`: latest collection report.
+- `digest-archive/`: checkout of the `digest-archive` branch.
 - `public/`: final static export passed to GitHub Pages as an artifact.
 
 ## Cache Lifecycle
@@ -105,6 +118,13 @@ can fetch.
 the path list of a cache step makes its earlier entries unreachable. It carries
 the ETags and the consecutive failure counts from one run to the next.
 
+The caches only reach back a few weeks and GitHub can evict them, so finished
+digests are stored in Git instead, on the orphan branch `digest-archive`. The
+build job checks it out and adds new weeks; the `archive` job commits them. Only
+that job has `contents: write`, and it runs no project code. To correct a week,
+edit its file on the branch. The two most recent weeks can also be deleted there;
+the next run ranks them again.
+
 The static export never reads from GitHub Pages. It is deterministic from the
-checked-out config, restored cache, current collection result, templates, and
-assets in the repository.
+checked-out config, restored cache, digest archive, current collection result,
+templates, and assets in the repository.

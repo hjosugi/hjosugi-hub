@@ -1,58 +1,33 @@
 <% alias HjosugiHub.{Digest, HTML} %>
 <main class="shell page-shell">
   <header class="page-header">
-    <p class="terminal-line"><span class="prompt">$</span> mix hub.digest --window weekly</p>
+    <p class="terminal-line"><span class="prompt">$</span> ls ~/digest</p>
     <h1>Weekly digest</h1>
-    <p class="note">Top radar items of each week / <a href="<%= @root %>feeds.opml"><%= @enabled_feeds %> feeds</a> / rebuilt <%= HTML.escape(@generated_text) %></p>
+    <p class="note">Top radar items / <a href="<%= @root %>feeds.opml"><%= @enabled_feeds %> feeds</a> / rebuilt <%= HTML.escape(@generated_text) %></p>
   </header>
 
-  <section class="results" aria-labelledby="digest-ranking">
-    <div class="results-topline">
-      <p id="digest-ranking">Ranked by votes within each feed, topics I follow, and how many feeds carried the link, times the feed weight.</p>
-      <a href="<%= @root %>radar/">open radar</a>
-    </div>
-    <% {aggregator_limit, feed_limit} = Digest.feed_limits() %>
-    <p class="note">Each week lists at most <%= aggregator_limit %> items per aggregator and <%= feed_limit %> per other feed. Items with none of the three signals are left out; they are still in the radar index.</p>
+  <p class="note">Ranked by votes within each feed, topics I follow, and how many feeds carried the link, times the feed weight. Items with none of the three signals are left out; they are still in the <a href="<%= @root %>radar/">radar index</a>.</p>
+  <% {aggregator_limit, feed_limit} = Digest.feed_limits() %>
+  <p class="note">A list has at most <%= aggregator_limit %> items per aggregator and <%= feed_limit %> per other feed.</p>
 
-    <%= if @digest_sections == [] do %>
-    <div class="empty-state">
-      <p class="terminal-line"><span class="prompt">*</span> nothing to rank</p>
-      <h2>No ranked radar items in the last four weeks.</h2>
-      <p>Everything collected so far is still searchable in radar.</p>
-    </div>
+  <section class="digest-section" aria-labelledby="digest-recent">
+    <h2 id="digest-recent">Last 7 days</h2>
+    <%= if @last_7_days == [] do %>
+    <p class="note">No ranked radar items in the last 7 days.</p>
     <% else %>
-      <%= for section <- @digest_sections do %>
-      <section class="digest-week" aria-labelledby="digest-section-<%= section.index %>">
-        <h2 id="digest-section-<%= section.index %>"><%= HTML.escape(section.label) %></h2>
-        <p class="note"><%= HTML.escape(section.period) %> / top <%= length(section.items) %></p>
+    <%= digest_items_template(%{items: @last_7_days, level: 3}) %>
+    <% end %>
+  </section>
 
-        <%= for entry <- section.items do %>
-        <article class="radar-card">
-          <div class="radar-meta">
-            <span>#<%= entry.rank %></span>
-            <span><%= HTML.escape(entry.item_date) %></span>
-            <span><%= HTML.escape(entry.source_name) %></span>
-            <%= if entry.score do %><span class="radar-score" title="votes on <%= HTML.escape(entry.score_source) %>">▲ <%= entry.score %> pts</span><% end %>
-          </div>
-          <h3>
-            <%= if entry.url != "" do %>
-            <a href="<%= HTML.escape(entry.url) %>" target="_blank" rel="noopener"><%= HTML.escape(entry.title) %></a>
-            <% else %>
-            <%= HTML.escape(entry.title) %>
-            <% end %>
-          </h3>
-          <%= if entry.summary != "" do %><p><%= HTML.escape(entry.summary) %></p><% end %>
-          <div class="radar-footer">
-            <div class="chip-row"><%= for tag <- entry.tags do %><span class="chip"><%= HTML.escape(tag) %></span><% end %></div>
-            <div>
-              <%= if entry.topics != [] do %><div>topics: <%= HTML.escape(Enum.join(entry.topics, ", ")) %></div><% end %>
-              <%= if entry.other_feeds != [] do %><div>also on: <%= HTML.escape(Enum.join(entry.other_feeds, ", ")) %></div><% end %>
-            </div>
-          </div>
-        </article>
-        <% end %>
-      </section>
-      <% end %>
+  <section class="digest-section" aria-labelledby="digest-past">
+    <h2 id="digest-past">Past weeks</h2>
+    <p class="note">Monday to Sunday in UTC. Votes are final three days after a week ends.</p>
+    <%= if @digest_weeks == [] do %>
+    <p class="note">No finished weeks yet.</p>
+    <% else %>
+    <ul class="week-list"><%= for week <- @digest_weeks do %>
+      <li><a href="<%= @root %><%= digest_week_path(week) %>"><%= week.id %></a> <span><%= week_dates(week) %></span></li><% end %>
+    </ul>
     <% end %>
   </section>
 </main>

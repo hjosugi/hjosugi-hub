@@ -1,0 +1,14 @@
+<main class="shell page-shell">
+  <header class="page-header">
+    <p class="terminal-line"><span class="prompt">$</span> cat ~/digest/<%= @week.id %></p>
+    <h1>Weekly digest <%= @week.id %></h1>
+    <p class="note"><%= week_dates(@week) %> / top <%= length(@week.items) %> radar items / <a href="<%= @root %>digest/">how they are ranked, and all weeks</a></p>
+  </header>
+
+  <%= digest_items_template(%{items: @week.items, level: 2}) %>
+
+  <nav class="week-nav" aria-label="Weekly digests">
+    <%= if @older do %><a href="<%= @root %><%= digest_week_path(@older) %>" rel="prev">older: <%= @older.id %></a><% end %>
+    <%= if @newer do %><a href="<%= @root %><%= digest_week_path(@newer) %>" rel="next">newer: <%= @newer.id %></a><% end %>
+  </nav>
+</main>

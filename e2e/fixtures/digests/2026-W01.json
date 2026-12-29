@@ -1,0 +1,33 @@
+{
+  "id": "2026-W01",
+  "start_date": "2025-12-29",
+  "end_date": "2026-01-04",
+  "items": [
+    {
+      "rank": 1,
+      "title": "A pragmatic-engineering-supercalifragilisticexpialidocious-single-word-title-that-cannot-break",
+      "url": "https://example.com/some-really-long-path-name-that-should-wrap",
+      "summary": "Sample digest entry with an unbreakable word: pneumonoultramicroscopicsilicovolcanoconiosis-antidisestablishmentarianism.",
+      "source_name": "Hacker News",
+      "item_date": "2026-01-03",
+      "score": 466,
+      "score_source": "Hacker News",
+      "tags": ["hacker-news", "aggregator", "database"],
+      "topics": ["database", "distributed-systems"],
+      "other_feeds": ["Google Cloud Blog"],
+      "discussions": [
+        { "source_name": "Hacker News", "url": "https://news.ycombinator.com/item?id=1", "comments": 1042 },
+        { "source_name": "Lobsters", "url": "https://lobste.rs/s/abcdef" }
+      ]
+    },
+    {
+      "rank": 2,
+      "title": "Sample entry without votes or summary",
+      "url": "https://example.com/plain",
+      "source_name": "Google Cloud Blog",
+      "item_date": "2025-12-30",
+      "tags": ["google-cloud"],
+      "topics": ["ai-ml"]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   {
     "id": "fixture-hn-long-url",
     "source_id": "hacker-news",
-    "source_name": "Hacker News Front Page",
+    "source_name": "Hacker News",
     "source_kind": "aggregator",
     "title": "Show HN: an iOS app that raises awareness about long unbroken strings",
     "url": "https://github.com/myskoach/some-really-long-repository-name-that-should-wrap",
@@ -11,6 +11,20 @@
     "content": "A summary that embeds long unbroken URLs which historically pushed the radar layout wider than a phone screen.",
     "score": 466,
     "weight": 1.3,
+    "sources": [
+      {
+        "source_id": "hacker-news",
+        "source_name": "Hacker News",
+        "discussion_url": "https://news.ycombinator.com/item?id=123456789",
+        "comments": 42
+      },
+      {
+        "source_id": "lobsters",
+        "source_name": "Lobsters",
+        "discussion_url": "https://lobste.rs/s/abcdef"
+      },
+      { "source_id": "google-cloud", "source_name": "Google Cloud Blog" }
+    ],
     "tags": ["hacker-news", "aggregator", "ios"]
   },
   {

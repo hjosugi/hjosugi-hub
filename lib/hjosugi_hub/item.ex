@@ -20,6 +20,8 @@ defmodule HjosugiHub.Item do
           published_at: DateTime.t() | nil,
           collected_at: DateTime.t() | nil,
           score: non_neg_integer() | nil,
+          discussion_url: String.t() | nil,
+          comments: non_neg_integer() | nil,
           tags: [String.t()]
         }
 
@@ -37,6 +39,8 @@ defmodule HjosugiHub.Item do
     :published_at,
     :collected_at,
     :score,
+    :discussion_url,
+    :comments,
     tags: []
   ]
 end

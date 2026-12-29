@@ -6,35 +6,21 @@ defmodule HjosugiHub.FeedParser do
   feed documents, while leaving HTTP retrieval to `HjosugiHub.Fetcher`.
   """
 
-  require Record
-
-  alias HjosugiHub.{Item, Store, Tagger, Util}
-
-  @xml_attribute_fields Record.extract(:xmlAttribute, from_lib: "xmerl/include/xmerl.hrl")
-  @xml_element_fields Record.extract(:xmlElement, from_lib: "xmerl/include/xmerl.hrl")
-  @xml_text_fields Record.extract(:xmlText, from_lib: "xmerl/include/xmerl.hrl")
-
-  @xml_attribute_size length(@xml_attribute_fields) + 1
-  @xml_element_size length(@xml_element_fields) + 1
-  @xml_text_size length(@xml_text_fields) + 1
-
-  Record.defrecordp(:xmlAttribute, @xml_attribute_fields)
-  Record.defrecordp(:xmlElement, @xml_element_fields)
-  Record.defrecordp(:xmlText, @xml_text_fields)
+  alias HjosugiHub.{Discussion, Item, Store, Tagger, Util, XML}
 
   def parse(body, feed, now \\ DateTime.utc_now()) do
     # Sites that move their feed often answer the old URL with an HTML page and
-    # status 200; xmerl's error for that is an unreadable tuple.
+    # status 200; say so instead of reporting its first XML mistake.
     if html_page?(body), do: throw(:html_page_not_feed)
 
-    document = parse_xml(body)
-    feed_element = first_element([document | descendant_elements(document, "feed")], "feed")
+    document = XML.parse(body)
+    feed_element = document |> elements("feed") |> List.first()
     rss_items = rss_item_elements(document)
 
     items =
       cond do
         feed_element ->
-          feed_element |> child_elements("entry") |> Enum.map(&atom_item(&1, feed, now))
+          feed_element |> XML.children("entry") |> Enum.map(&atom_item(&1, feed, now))
 
         rss_items != [] ->
           Enum.map(rss_items, &rss_item(&1, feed, now))
@@ -54,8 +40,10 @@ defmodule HjosugiHub.FeedParser do
   defp rss_item(item, feed, now) do
     title = item |> element_text("title") |> Util.clean_text()
     raw_content = first([element_text(item, "encoded"), element_text(item, "description")])
-    content = Util.clean_text(raw_content)
-    score = extract_score(feed, content)
+    text = Util.clean_text(raw_content)
+    score = extract_score(feed, text)
+    thread_url = resolve_url(feed.url, element_text(item, "comments"))
+    {content, discussion_url, comments} = split_discussion(feed, text, thread_url)
     link = resolve_url(feed.url, element_text(item, "link"))
     image = thumbnail_url(item, feed.url)
     raw_id = first([element_text(item, "guid"), link, title])
@@ -85,10 +73,12 @@ defmodule HjosugiHub.FeedParser do
         author: author,
         image: image,
         summary: Util.summarize(content),
-        content: Util.truncate(content, 1500),
+        content: Util.summarize(content, 1500),
         published_at: published_at,
         collected_at: now,
         score: score,
+        discussion_url: discussion_url,
+        comments: comments,
         tags: tags
       }
     end
@@ -97,8 +87,9 @@ defmodule HjosugiHub.FeedParser do
   defp atom_item(entry, feed, now) do
     title = entry |> element_text("title") |> Util.clean_text()
     raw_content = first([element_text(entry, "content"), element_text(entry, "summary")])
-    content = Util.clean_text(raw_content)
-    score = extract_score(feed, content)
+    text = Util.clean_text(raw_content)
+    score = extract_score(feed, text)
+    {content, discussion_url, comments} = split_discussion(feed, text, "")
     link = atom_link(entry, feed.url)
     image = thumbnail_url(entry, feed.url)
     raw_id = first([element_text(entry, "id"), link, title])
@@ -115,13 +106,13 @@ defmodule HjosugiHub.FeedParser do
 
       author =
         entry
-        |> element_tags("author")
+        |> XML.children("author")
         |> List.first()
         |> author_name()
 
       categories =
         entry
-        |> element_tags("category")
+        |> XML.children("category")
         |> Enum.map(&attr(&1, "term"))
         |> Enum.reject(&(&1 == ""))
 
@@ -137,10 +128,12 @@ defmodule HjosugiHub.FeedParser do
         author: author,
         image: image,
         summary: Util.summarize(content),
-        content: Util.truncate(content, 1500),
+        content: Util.summarize(content, 1500),
         published_at: published_at,
         collected_at: now,
         score: score,
+        discussion_url: discussion_url,
+        comments: comments,
         tags: tags
       }
     end
@@ -167,8 +160,17 @@ defmodule HjosugiHub.FeedParser do
     ]
   end
 
+  # Blogs have comment sections too, but only an aggregator's thread is a
+  # discussion of somebody else's page.
+  defp split_discussion(%{kind: "aggregator"}, text, thread_url) do
+    {content, found_url, comments} = Discussion.split(text)
+    {content, if(thread_url == "", do: found_url, else: thread_url), comments}
+  end
+
+  defp split_discussion(_feed, text, _thread_url), do: {text, nil, nil}
+
   defp atom_link(entry, base_url) do
-    links = element_tags(entry, "link")
+    links = XML.children(entry, "link")
 
     preferred =
       Enum.find(links, fn tag ->
@@ -190,7 +192,7 @@ defmodule HjosugiHub.FeedParser do
 
   defp thumbnail_url(element, base_url) do
     element
-    |> descendant_elements("thumbnail")
+    |> XML.descendants("thumbnail")
     |> Enum.map(&attr(&1, "url"))
     |> Enum.find_value(fn url ->
       case resolve_url(base_url, url) do
@@ -204,150 +206,29 @@ defmodule HjosugiHub.FeedParser do
     Regex.match?(~r/\A(?:\xEF\xBB\xBF)?\s*<(?:!doctype\s+html|html[\s>])/i, to_string(body))
   end
 
-  defp parse_xml(body) do
-    {:ok, _applications} = Application.ensure_all_started(:xmerl)
-
-    xml = body |> to_string() |> :binary.bin_to_list()
-
-    :xmerl_scan
-    |> apply(:string, [xml, [quiet: true]])
-    |> elem(0)
-  end
-
   defp rss_item_elements(document) do
-    channels =
-      [document | descendant_elements(document, "channel")]
-      |> Enum.filter(&element_name?(&1, "channel"))
+    channel_items =
+      document |> elements("channel") |> Enum.flat_map(&XML.children(&1, "item"))
 
-    channel_items = Enum.flat_map(channels, &child_elements(&1, "item"))
-
-    cond do
-      channel_items != [] -> channel_items
-      element_name?(document, "item") -> [document]
-      true -> child_elements(document, "item")
-    end
+    if channel_items == [], do: elements(document, "item"), else: channel_items
   end
 
-  defp elements_text(element, tag) do
-    element
-    |> child_elements(tag)
-    |> Enum.map(&text_content/1)
-  end
+  # The document element itself or anything below it.
+  defp elements({name, _, _} = document, name), do: [document]
+  defp elements(document, name), do: XML.descendants(document, name)
 
   defp element_text(nil, _tag), do: ""
+  defp element_text(element, tag), do: element |> elements_text(tag) |> first()
 
-  defp element_text(element, tag) do
-    element
-    |> elements_text(tag)
-    |> first()
-  end
-
-  defp element_tags(nil, _tag), do: []
-  defp element_tags(element, tag), do: child_elements(element, tag)
+  defp elements_text(element, tag), do: element |> XML.children(tag) |> Enum.map(&XML.text/1)
 
   defp attr(nil, _name), do: ""
-
-  defp attr(element, name) do
-    element
-    |> xmlElement(:attributes)
-    |> Enum.find(&attribute_name?(&1, name))
-    |> case do
-      nil -> ""
-      attribute -> attribute |> xmlAttribute(:value) |> to_string() |> Util.clean_text()
-    end
-  end
+  defp attr(element, name), do: element |> XML.attribute(name) |> Util.clean_text()
 
   defp first(values) do
     values
-    |> Enum.map(&(to_string(&1) |> String.trim()))
+    |> Enum.map(&String.trim/1)
     |> Enum.find("", &(&1 != ""))
-  end
-
-  defp first_element(elements, tag) do
-    Enum.find(elements, &element_name?(&1, tag))
-  end
-
-  defp descendant_elements(element, tag) do
-    element
-    |> child_nodes()
-    |> Enum.flat_map(fn
-      node when is_tuple(node) ->
-        if xml_element?(node) do
-          descendants = descendant_elements(node, tag)
-
-          if element_name?(node, tag) do
-            [node | descendants]
-          else
-            descendants
-          end
-        else
-          []
-        end
-
-      _node ->
-        []
-    end)
-  end
-
-  defp child_elements(element, tag) do
-    element
-    |> child_nodes()
-    |> Enum.filter(&(xml_element?(&1) and element_name?(&1, tag)))
-  end
-
-  defp child_nodes(element) when is_tuple(element) do
-    if xml_element?(element), do: xmlElement(element, :content), else: []
-  end
-
-  defp child_nodes(_element), do: []
-
-  defp text_content(element) do
-    element
-    |> child_nodes()
-    |> Enum.map(&node_text/1)
-    |> Enum.join()
-  end
-
-  defp node_text(node) when is_tuple(node) do
-    cond do
-      xml_text?(node) ->
-        node |> xmlText(:value) |> to_string()
-
-      xml_element?(node) ->
-        " " <> text_content(node) <> " "
-
-      true ->
-        ""
-    end
-  end
-
-  defp node_text(_node), do: ""
-
-  defp element_name?(element, name) do
-    xml_element?(element) and local_name(xmlElement(element, :name)) == name
-  end
-
-  defp attribute_name?(attribute, name) do
-    xml_attribute?(attribute) and local_name(xmlAttribute(attribute, :name)) == name
-  end
-
-  defp local_name(name) do
-    name
-    |> to_string()
-    |> String.split(":")
-    |> List.last()
-  end
-
-  defp xml_attribute?(term) do
-    is_tuple(term) and tuple_size(term) == @xml_attribute_size and elem(term, 0) == :xmlAttribute
-  end
-
-  defp xml_element?(term) do
-    is_tuple(term) and tuple_size(term) == @xml_element_size and elem(term, 0) == :xmlElement
-  end
-
-  defp xml_text?(term) do
-    is_tuple(term) and tuple_size(term) == @xml_text_size and elem(term, 0) == :xmlText
   end
 
   defp resolve_url(_base_url, nil), do: ""

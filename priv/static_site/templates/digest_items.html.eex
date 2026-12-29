@@ -1,0 +1,19 @@
+<% alias HjosugiHub.HTML %><%= for item <- @items do %>
+<article class="radar-card">
+  <div class="radar-meta">
+    <span>#<%= item.rank %></span>
+    <span><%= HTML.escape(item.item_date) %></span>
+    <span><%= HTML.escape(item.source_name) %></span><%= if item.score do %>
+    <span class="radar-score" title="votes on <%= HTML.escape(item.score_source) %>">▲ <%= item.score %> pts</span><% end %><%= for thread <- item.discussions do %>
+    <a href="<%= HTML.escape(thread.url) %>" target="_blank" rel="noopener"><%= HTML.escape(discussion_label(thread)) %></a><% end %>
+  </div>
+  <h<%= @level %>><%= if item.url == "" do %><%= HTML.escape(item.title) %><% else %><a href="<%= HTML.escape(item.url) %>" target="_blank" rel="noopener"><%= HTML.escape(item.title) %></a><% end %></h<%= @level %>><%= if item.summary != "" do %>
+  <p><%= HTML.escape(item.summary) %></p><% end %>
+  <div class="radar-footer">
+    <div class="chip-row"><%= for tag <- item.tags do %><span class="chip"><%= HTML.escape(tag) %></span><% end %></div>
+    <div><%= if item.topics != [] do %>
+      <div>topics: <%= HTML.escape(Enum.join(item.topics, ", ")) %></div><% end %><%= if item.other_feeds != [] do %>
+      <div>also on: <%= HTML.escape(Enum.join(item.other_feeds, ", ")) %></div><% end %>
+    </div>
+  </div>
+</article><% end %>

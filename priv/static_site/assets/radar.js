@@ -309,7 +309,7 @@ function setupFilterDisclosure(app) {
   // stays collapsed; on wider screens it is always open as a sidebar.
   const filterDisclosure = app.querySelector(".filter-disclosure");
   if (!filterDisclosure) return;
-  const wide = window.matchMedia("(min-width: 821px)");
+  const wide = window.matchMedia("(min-width: 51.3125em)");
   const syncFilters = () => {
     filterDisclosure.open = wide.matches;
   };

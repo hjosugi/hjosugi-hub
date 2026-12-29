@@ -4,6 +4,10 @@ defmodule HjosugiHub.Tagger do
 
   It merges configured seed tags with detected technical topics and returns a
   compact, normalized tag list for display and public data export.
+
+  A topic is detected when the title names it, or when the opening of the text
+  keeps coming back to it. A single mention is not enough: long articles touch
+  on many topics that they are not about.
   """
 
   alias HjosugiHub.Util
@@ -33,9 +37,6 @@ defmodule HjosugiHub.Tagger do
        "sqlite",
        "spanner",
        "dynamodb",
-       "snowflake",
-       "databricks",
-       "vector database",
        "query engine"
      ]},
     {"data-engineering",
@@ -70,7 +71,8 @@ defmodule HjosugiHub.Tagger do
        "zero trust",
        "authentication",
        "authorization",
-       "encryption"
+       "encryption",
+       "cryptography"
      ]},
     {"observability", ["observability", "opentelemetry", "tracing", "metrics", "logging", "sre"]},
     {"developer-tools",
@@ -91,42 +93,53 @@ defmodule HjosugiHub.Tagger do
     {"日本語", ["日本語", "国内", "開発者向け"]}
   ]
 
+  # Items keep this much of their text, so detecting again from a cached item
+  # gives the same topics.
+  @text_length 1500
+  @min_keywords 2
+  @min_mentions 3
+
   def apply(title, content, seed_tags) do
-    text = String.downcase("#{title}\n#{content}")
-
-    detected =
-      @rules
-      |> Enum.filter(fn {_tag, keywords} ->
-        Enum.any?(keywords, &keyword_matches?(text, &1))
-      end)
-      |> Enum.map(fn {tag, _keywords} -> tag end)
-
-    [seed_tags, detected]
+    [seed_tags, detect(title, content)]
     |> Util.merge_tags()
     |> Enum.take(10)
   end
 
-  defp keyword_matches?(text, keyword) do
-    keyword = String.downcase(keyword)
+  @doc "Topics that the title or the text is about."
+  def detect(title, content) do
+    title = String.downcase(title || "")
+    text = (content || "") |> String.slice(0, @text_length) |> String.downcase()
 
-    if ascii?(keyword) do
-      keyword
-      |> ascii_keyword_pattern()
-      |> Regex.match?(text)
-    else
-      String.contains?(text, keyword)
+    for {tag, keywords} <- @rules, about?(title, text, keywords), do: tag
+  end
+
+  defp about?(title, text, keywords) do
+    Enum.any?(keywords, &(mentions(title, &1) > 0)) or repeated?(text, keywords)
+  end
+
+  defp repeated?(text, keywords) do
+    counts = keywords |> Enum.map(&mentions(text, &1)) |> Enum.reject(&(&1 == 0))
+
+    length(counts) >= @min_keywords or Enum.sum(counts) >= @min_mentions
+  end
+
+  defp mentions(text, keyword) do
+    [first_word | _] = words = String.split(keyword)
+
+    cond do
+      # Most keywords do not occur at all; this is much cheaper than a regex.
+      not String.contains?(text, first_word) -> 0
+      ascii?(keyword) -> words |> ascii_pattern() |> Regex.scan(text) |> length()
+      true -> length(String.split(text, keyword)) - 1
     end
   end
 
   defp ascii?(string), do: String.match?(string, ~r/\A[\x00-\x7F]+\z/)
 
-  defp ascii_keyword_pattern(keyword) do
-    keyword =
-      keyword
-      |> String.split(~r/\s+/, trim: true)
-      |> Enum.map(&Regex.escape/1)
-      |> Enum.join("\\s+")
+  # Whole words only, with an optional plural "s".
+  defp ascii_pattern(words) do
+    phrase = Enum.map_join(words, "\\s+", &Regex.escape/1)
 
-    Regex.compile!("(?<![A-Za-z0-9])#{keyword}(?![A-Za-z0-9])", "u")
+    Regex.compile!("(?<![A-Za-z0-9])#{phrase}s?(?![A-Za-z0-9])", "u")
   end
 end

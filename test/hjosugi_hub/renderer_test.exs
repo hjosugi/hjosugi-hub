@@ -1,7 +1,7 @@
 defmodule HjosugiHub.RendererTest do
   use ExUnit.Case, async: true
 
-  alias HjosugiHub.{Item, Renderer}
+  alias HjosugiHub.{Digest, Item, Renderer, Store}
 
   test "export writes radar pages, OPML, and weighted public data" do
     out_dir =
@@ -167,7 +167,7 @@ defmodule HjosugiHub.RendererTest do
 
       assert radar =~ ~s(data-category="all")
       assert popular =~ ~s(data-category="github")
-      assert digest =~ "No ranked radar items in the last four weeks."
+      assert digest =~ "No ranked radar items in the last 7 days."
       assert not_found =~ "<title>404 - test-hub</title>"
       assert not_found =~ "No such file or directory."
       assert not_found =~ ~s(href="/hub/static/app.css?v=)
@@ -356,13 +356,17 @@ defmodule HjosugiHub.RendererTest do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     items = [
-      digest_item(
-        "popular",
-        "hacker-news",
-        "Popular <story>",
-        500,
-        DateTime.add(now, -60, :second)
-      ),
+      %{
+        digest_item(
+          "popular",
+          "hacker-news",
+          "Popular <story>",
+          500,
+          DateTime.add(now, -60, :second)
+        )
+        | discussion_url: "https://news.example.com/popular",
+          comments: 12
+      },
       digest_item(
         "average",
         "hacker-news",
@@ -376,10 +380,13 @@ defmodule HjosugiHub.RendererTest do
         | id: "popular-copy",
           tags: ["digest"]
       },
-      %{
-        digest_item("topic", "boosted", "On topic", nil, DateTime.add(now, -400, :second))
-        | tags: ["database"]
-      },
+      digest_item(
+        "topic",
+        "boosted",
+        "PostgreSQL on topic",
+        nil,
+        DateTime.add(now, -400, :second)
+      ),
       digest_item("no-signal", "boosted", "No signal", nil, DateTime.add(now, -420, :second)),
       digest_item(
         "too-old",
@@ -400,14 +407,88 @@ defmodule HjosugiHub.RendererTest do
       assert digest =~ "Ranked by votes within each feed"
       assert digest =~ "at most 4 items per aggregator and 2 per other feed"
       assert digest =~ "Last 7 days"
-      assert digest =~ ~s(title="votes on hacker-news">▲ 500 pts</span>)
-      assert digest =~ "also on: boosted"
+      assert digest =~ ~s(title="votes on Hacker News">▲ 500 pts</span>)
+
+      assert digest =~
+               ~s(<a href="https://news.example.com/popular" target="_blank" rel="noopener">12 comments on Hacker News</a>)
+
+      assert digest =~ "also on: Boosted Feed"
       assert digest =~ "topics: database"
 
       # (5/6 + 0.3) * 1.3 for the shared top story, then 0.7 * 2.0 for the topic.
-      assert_in_order(digest, ["Popular &lt;story&gt;", "On topic", "Average story", "Low story"])
+      assert_in_order(digest, [
+        "Popular &lt;story&gt;",
+        "PostgreSQL on topic",
+        "Average story",
+        "Low story"
+      ])
+
       refute digest =~ "No signal"
       refute digest =~ "Too old"
+    after
+      File.rm_rf(out_dir)
+    end
+  end
+
+  test "export gives every finished week its own page" do
+    out_dir =
+      Path.join(System.tmp_dir!(), "hjosugi-hub-renderer-#{System.unique_integer([:positive])}")
+
+    digests = Path.join(out_dir, "archive")
+
+    site = %{
+      handle: "test-hub",
+      display_name: "Test Hub",
+      headline: "A test site",
+      location: "Tokyo, Japan",
+      about: "Testing the static export.",
+      links: [],
+      projects: [],
+      skills: []
+    }
+
+    feeds = [%{id: "hacker-news", name: "Hacker News", url: "https://example.com/hn.xml"}]
+    last_week = Date.utc_today() |> Date.beginning_of_week() |> Date.add(-7)
+    last_week_id = Digest.week_id(last_week)
+    at = DateTime.new!(last_week, ~T[12:00:00], "Etc/UTC")
+
+    archived = %{
+      id: "2020-W53",
+      start_date: ~D[2020-12-28],
+      end_date: ~D[2021-01-03],
+      items: [%{rank: 1, title: "Archived <story>", item_date: "2020-12-30"}]
+    }
+
+    try do
+      Store.write_json(Path.join(digests, "2020-W53.json"), archived)
+      items = [digest_item("recent", "hacker-news", "Recent story", 50, at)]
+
+      assert :ok =
+               Renderer.export(site, feeds, items, out_dir, "https://example.com/hub",
+                 digests: digests
+               )
+
+      index = File.read!(Path.join(out_dir, "digest/index.html"))
+      old = File.read!(Path.join(out_dir, "digest/2020-W53/index.html"))
+      recent = File.read!(Path.join(out_dir, "digest/#{last_week_id}/index.html"))
+      sitemap = File.read!(Path.join(out_dir, "sitemap.xml"))
+
+      assert_in_order(index, [~s(href="../digest/#{last_week_id}/"), ~s(../digest/2020-W53/)])
+      assert index =~ "Dec 28, 2020 - Jan 3, 2021"
+
+      assert old =~ "<title>Weekly digest 2020-W53 - test-hub</title>"
+      assert old =~ "Archived &lt;story&gt;"
+      assert old =~ ~s(href="../../static/app.css?v=)
+      assert old =~ ~s(<a class="nav-link active" href="../../digest/">digest/</a>)
+      assert old =~ ~s(<a href="../../digest/#{last_week_id}/" rel="next">)
+      refute old =~ ~s(rel="prev")
+
+      assert recent =~ "Recent story"
+      assert recent =~ ~s(<a href="../../digest/2020-W53/" rel="prev">)
+      refute recent =~ ~s(rel="next")
+
+      assert sitemap =~ "<loc>https://example.com/hub/digest/2020-W53/</loc>"
+      assert sitemap =~ "<loc>https://example.com/hub/digest/#{last_week_id}/</loc>"
     after
       File.rm_rf(out_dir)
     end

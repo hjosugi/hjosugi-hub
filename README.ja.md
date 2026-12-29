@@ -14,8 +14,12 @@
 ```bash
 mix test
 mix hub.collect
+mix hub.digest
 mix hub.export --out public
 ```
+
+`mix hub.digest` は省略できます。終わった週のダイジェストを `digest-archive/` に保存し、
+収集キャッシュから古いアイテムが消えても残るようにします。
 
 生成後、`public/index.html` が自己紹介ページ、`public/radar/index.html` が情報収集ページです。
 情報収集ページはJSONを `fetch()` するため、ローカル確認時は `public/` をHTTPで配信してください。
@@ -24,7 +28,8 @@ mix hub.export --out public
 ## 現在できること
 
 - RSS / Atom / YouTube RSSの収集 (Hacker Newsは検索APIから、期間と点数で絞って取得)
-- 情報源ごとの保存件数の上限と、投票・関心のあるタグ・掲載元の数による週次ダイジェスト
+- 情報源ごとの保存件数の上限と、投票・関心のあるタグ・掲載元の数による週次ダイジェスト (週ごとの固定ページ付き)
+- Hacker NewsやLobstersのコメント欄へのリンク
 - 収集アイテムの正規化、タグ付け、重複排除
 - GitHub Pages向けの静的HTML/JSON書き出し
 - ブラウザ側JavaScriptでの検索、タグ/ソース絞り込み
@@ -39,9 +44,20 @@ GitHubのリポジトリ名は `hjosugi-hub` にしてください。デフォ�
 デプロイは [`.github/workflows/pages.yml`](.github/workflows/pages.yml) が行います。
 
 1. `mix test`
-2. `mix hub.collect --timeout 20000 --workers 6 --max-items 1500`
-3. `mix hub.export --out public --base-url <GitHub Pages URL>`
-4. `actions/deploy-pages` で `public/` をGitHub Pagesへ公開
+2. `mix hub.collect --timeout 20000 --workers 6 --max-items 2000`
+3. `mix hub.digest` (`digest-archive` ブランチを `digest-archive/` にcheckoutして実行)
+4. `mix hub.export --out public --base-url <GitHub Pages URL>`
+5. `actions/deploy-pages` で `public/` をGitHub Pagesへ公開
+6. 新しい週のダイジェストを、別のjobで `digest-archive` ブランチにcommit
+   (リポジトリへの書き込み権限を持つのはこのjobだけ)
+
+forkで使う場合は、初回の実行前にブランチを作ってください。
+
+```bash
+git switch --orphan digest-archive
+git commit --allow-empty -m "Start the digest archive"
+git push origin digest-archive
+```
 
 GitHub側の初回設定:
 

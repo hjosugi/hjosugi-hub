@@ -100,16 +100,6 @@ defmodule HjosugiHub.Util do
   def summarize(value, max \\ 360) do
     value = String.trim(value || "")
 
-    cond do
-      value == "" -> "No summary provided by the source."
-      String.length(value) <= max -> value
-      true -> String.slice(value, 0, max) |> String.trim() |> Kernel.<>("...")
-    end
-  end
-
-  def truncate(value, max) do
-    value = String.trim(value || "")
-
     if String.length(value) <= max do
       value
     else

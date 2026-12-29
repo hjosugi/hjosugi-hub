@@ -14,6 +14,8 @@ const PAGES = [
   { name: "about", path: "/", ready: "h1" },
   { name: "radar", path: "/radar/", ready: ".radar-card" },
   { name: "popular", path: "/popular/", ready: ".radar-card" },
+  { name: "digest", path: "/digest/", ready: ".week-list" },
+  { name: "digest-week", path: "/digest/2026-W01/", ready: ".radar-card" },
   { name: "friends", path: "/friends/", ready: ".char-card" },
 ];
 
@@ -66,6 +68,47 @@ for (const pageDef of PAGES) {
     expect(scrollWidth, "document scrolls horizontally").toBeLessThanOrEqual(clientWidth + 1);
   });
 }
+
+for (const pageDef of PAGES) {
+  test(`${pageDef.name} fits at 200% text size`, async ({ page }, testInfo) => {
+    // The narrowest width that has to work is 320px.
+    if (testInfo.project.name === "mobile-360") await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto(pageDef.path, { waitUntil: "networkidle" });
+    await page.waitForSelector(pageDef.ready, { timeout: 10_000 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+
+    const shot = join(SHOT_DIR, testInfo.project.name, `${pageDef.name}-200.png`);
+    await page.screenshot({ path: shot });
+
+    expect(await overflowingElements(page)).toEqual([]);
+
+    // The parts that stick to the top must stay below each other.
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    const [header, form] = await page.evaluate(() =>
+      [".site-header", ".search-form"].map((selector) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box && { top: box.top, bottom: box.bottom };
+      }),
+    );
+    if (form) expect(form.top).toBeGreaterThanOrEqual(header.bottom - 1);
+    // They leave most of the screen to the content, or scroll away with it.
+    const covered = Math.max(header.bottom, form?.bottom ?? 0);
+    expect(covered).toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) * 0.4);
+  });
+}
+
+test("a larger browser text size switches to the narrow layout", async ({ page, context }) => {
+  const client = await context.newCDPSession(page);
+  await client.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+  await page.goto("/radar/", { waitUntil: "networkidle" });
+  await page.waitForSelector(".radar-card");
+
+  await expect(page.locator(".filter-summary")).toBeVisible();
+  expect(await page.locator(".filter-disclosure").evaluate((details) => details.open)).toBe(false);
+  expect(await overflowingElements(page)).toEqual([]);
+});
 
 test("radar is a single view with no category tabs", async ({ page }) => {
   await page.goto("/radar/", { waitUntil: "networkidle" });
@@ -157,6 +200,49 @@ test("cards show the link host in their meta", async ({ page }) => {
   const hosts = await page.locator(".radar-card .radar-host").allTextContents();
   expect(hosts.length).toBeGreaterThan(0);
   for (const host of hosts) expect(host).toMatch(/(^|\.)github\.com$/);
+});
+
+test("cards link to every comment thread", async ({ page }) => {
+  await page.goto("/radar/", { waitUntil: "networkidle" });
+  await page.waitForSelector(".radar-card");
+
+  const card = page.locator(".radar-card", { hasText: "Show HN" });
+  await expect(card.getByRole("link", { name: "42 comments on Hacker News" })).toHaveAttribute(
+    "href",
+    "https://news.ycombinator.com/item?id=123456789",
+  );
+  await expect(card.getByRole("link", { name: "comments on Lobsters", exact: true })).toHaveAttribute(
+    "href",
+    "https://lobste.rs/s/abcdef",
+  );
+  await expect(card.locator(".radar-meta a")).toHaveCount(2);
+});
+
+test("radar lists the newest items first, with a limited head start for votes", async ({ page }) => {
+  await page.goto("/radar/", { waitUntil: "networkidle" });
+  await page.waitForSelector(".radar-card");
+
+  // The fixtures are one day apart; the third has votes and the second has none.
+  const dates = await page.locator(".radar-card .radar-meta span:nth-child(3)").allTextContents();
+  expect(dates).toEqual([...dates].sort().reverse());
+
+  const order = await page.evaluate(async () => {
+    const { prepare, rank } = await import("/static/radar-search.js");
+    const item = (title, hoursAgo, score) =>
+      prepare({
+        title,
+        score,
+        published_at: new Date(Date.UTC(2026, 0, 10) - hoursAgo * 3_600_000).toISOString(),
+      });
+    const items = [
+      item("huge, two days old", 48, 5000),
+      item("huge, hours old", 10, 5000),
+      item("small, hours old", 10, 90),
+      item("new", 0),
+    ];
+    return rank(items, "").map(({ title }) => title);
+  });
+  expect(order).toEqual(["huge, hours old", "new", "small, hours old", "huge, two days old"]);
 });
 
 test("cards render optional thumbnails lazily", async ({ page }) => {

@@ -10,6 +10,8 @@ deps/
 coverage.out
 public/
 radar-cache/
+digest-archive/
+/tmp/
 *.log
 .DS_Store
 erl_crash.dump

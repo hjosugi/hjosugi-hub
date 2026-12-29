@@ -89,7 +89,7 @@ defmodule HjosugiHub.Syndication do
         <updated>#{DateTime.to_iso8601(Util.item_time(item))}</updated>
     #{atom_published(item)}
     #{atom_entry_link(PublicItem.url(item))}
-        <summary type="text">#{HTML.escape(PublicItem.summary(item))}</summary>
+        <summary type="text">#{HTML.escape(summary(item))}</summary>
     #{atom_entry_author(Util.trim(Map.get(item, :author)))}
     #{Enum.map_join(PublicItem.tags(item), "\n", &~s(    <category term="#{HTML.escape(&1)}"/>))}
       </entry>
@@ -129,7 +129,7 @@ defmodule HjosugiHub.Syndication do
   end
 
   defp json_item(item) do
-    summary = PublicItem.summary(item)
+    summary = summary(item)
 
     %{
       id: item_id(item),
@@ -142,6 +142,19 @@ defmodule HjosugiHub.Syndication do
     |> put_present(:url, PublicItem.url(item))
     |> put_present(:date_published, json_published(item))
     |> put_present(:authors, json_authors(Util.trim(Map.get(item, :author))))
+  end
+
+  # Feed readers show nothing but this text, so it is never left empty.
+  defp summary(item) do
+    threads =
+      Enum.map_join(PublicItem.discussions(item), " ", fn thread ->
+        "Discussion on #{thread.source_name}: #{thread.url}"
+      end)
+
+    case String.trim(PublicItem.summary(item) <> " " <> threads) do
+      "" -> "No summary provided by the source."
+      summary -> summary
+    end
   end
 
   defp json_published(%{published_at: %DateTime{} = published_at}),

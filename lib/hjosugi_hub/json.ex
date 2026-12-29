@@ -8,7 +8,8 @@ defmodule HjosugiHub.JSON do
 
   def encode!(value), do: JSON.encode!(value, &encode_value/2)
 
-  defp encode_value(%DateTime{} = value, encoder), do: JSON.protocol_encode(value, encoder)
+  defp encode_value(%module{} = value, encoder) when module in [Date, DateTime],
+    do: JSON.protocol_encode(value, encoder)
 
   defp encode_value(%_{} = value, encoder),
     do: value |> Map.from_struct() |> encode_value(encoder)

@@ -113,6 +113,7 @@ function renderCard(item, actions) {
           text: "▲ " + item.score + " pts",
         })
       : null,
+    ...discussionLinks(item),
     saveButton(item, actions),
   ]);
 
@@ -137,7 +138,7 @@ function renderCard(item, actions) {
       })
     : null;
 
-  const summary = el("p", { text: item.summary || "No summary provided by the source." });
+  const summary = item.summary ? el("p", { text: item.summary }) : null;
   const footer = el("div", { class: "radar-footer" }, [
     el("div", { class: "chip-row" }, (item.tags || []).map((tag) => tagChip(tag, actions))),
     item.author ? el("span", { text: "by " + item.author }) : null,
@@ -148,6 +149,25 @@ function renderCard(item, actions) {
     { class: "radar-card", tabindex: "-1", "data-result-card": "", "aria-label": item.title || "Untitled" },
     [meta, title, image, summary, footer]
   );
+}
+
+// Every feed that carried the item can have its own comment thread.
+function discussionLinks(item) {
+  return (item.sources || [item])
+    .filter((source) => source.discussion_url)
+    .map((source) =>
+      el("a", {
+        href: safeURL(source.discussion_url),
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: commentsLabel(source.comments) + " on " + source.source_name,
+      })
+    );
+}
+
+function commentsLabel(count) {
+  if (count == null) return "comments";
+  return count === 1 ? "1 comment" : count + " comments";
 }
 
 function tagChip(tag, { currentParams, onNavigate }) {

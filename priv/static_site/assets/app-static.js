@@ -44,6 +44,30 @@
     }
   }
 
+  // The header and the search form stick to the top, one below the other. Their
+  // heights change with the text size and with how the links wrap. When they
+  // would cover too much of the screen, they scroll away with the page instead.
+  const MAX_STICKY_SHARE = 0.4;
+  const stickyParts = [
+    { node: document.querySelector(".site-header"), property: "--header-height" },
+    { node: document.querySelector(".search-form"), property: "--search-height" },
+  ].filter(({ node }) => node);
+
+  function placeStickyParts() {
+    const heights = stickyParts.map(({ node }) => node.offsetHeight);
+    const total = heights.reduce((sum, height) => sum + height, 0);
+    const tooTall = total > window.innerHeight * MAX_STICKY_SHARE;
+
+    root.classList.toggle("no-sticky", tooTall);
+    stickyParts.forEach(({ property }, i) => {
+      root.style.setProperty(property, `${tooTall ? 0 : heights[i]}px`);
+    });
+  }
+
+  const stickyObserver = new ResizeObserver(placeStickyParts);
+  stickyParts.forEach(({ node }) => stickyObserver.observe(node));
+  window.addEventListener("resize", placeStickyParts);
+
   applyTheme(getStored(THEME_KEY));
   applyCrt(getStored(CRT_KEY));
 

@@ -22,6 +22,7 @@ defmodule HjosugiHub.HackerNewsTest do
     assert uri.host == "hn.algolia.com"
     assert query["tags"] == "story"
     assert query["numericFilters"] == "points>=150,created_at_i>#{since}"
+    assert query["attributesToRetrieve"] =~ "num_comments"
   end
 
   test "parses a link post with the id its RSS entry had" do
@@ -41,7 +42,9 @@ defmodule HjosugiHub.HackerNewsTest do
     assert item.score == 321
     assert item.published_at == ~U[2026-06-20 10:00:00Z]
     assert item.collected_at == @now
-    assert item.summary == "Comments (45): https://news.ycombinator.com/item?id=101"
+    assert item.discussion_url == "https://news.ycombinator.com/item?id=101"
+    assert item.comments == 45
+    assert item.summary == ""
     assert item.tags == ["database", "hacker-news"]
   end
 
@@ -54,7 +57,8 @@ defmodule HjosugiHub.HackerNewsTest do
 
     assert {:ok, [text_post, unsafe]} = HackerNews.parse(body, @feed, @now)
     assert text_post.url == "https://news.ycombinator.com/item?id=101"
-    assert text_post.summary =~ "What do you use ? Comments (45): "
+    assert text_post.discussion_url == text_post.url
+    assert text_post.summary == "What do you use ?"
     assert unsafe.url == "https://news.ycombinator.com/item?id=102"
   end
 

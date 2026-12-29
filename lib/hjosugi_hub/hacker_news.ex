@@ -14,7 +14,8 @@ defmodule HjosugiHub.HackerNews do
   alias HjosugiHub.{Item, Store, Tagger, Util}
 
   @api_url "https://hn.algolia.com/api/v1/search_by_date"
-  @max_hits 500
+  @max_hits 1000
+  @fields "title,url,author,points,num_comments,created_at_i,story_text"
   @default_min_points 200
   # Points keep rising for a day or two, so look back over several daily runs.
   @default_window_hours 72
@@ -28,6 +29,8 @@ defmodule HjosugiHub.HackerNews do
       URI.encode_query(
         tags: "story",
         hitsPerPage: @max_hits,
+        attributesToRetrieve: @fields,
+        attributesToHighlight: "",
         numericFilters: "points>=#{min_points},created_at_i>#{since}"
       )
 
@@ -51,7 +54,8 @@ defmodule HjosugiHub.HackerNews do
        when is_binary(id) and is_binary(title) do
     discussion_url = "https://news.ycombinator.com/item?id=#{id}"
     title = Util.clean_text(title)
-    content = content(hit, discussion_url)
+    # Only text posts come with text; link posts are just a title and a URL.
+    content = Util.clean_text(Map.get(hit, "story_text"))
 
     %Item{
       id: Util.stable_id(feed.id, discussion_url),
@@ -63,23 +67,17 @@ defmodule HjosugiHub.HackerNews do
       author: Util.clean_text(Map.get(hit, "author")),
       image: "",
       summary: Util.summarize(content),
-      content: Util.truncate(content, 1500),
+      content: Util.summarize(content, 1500),
       published_at: hit |> Map.get("created_at_i") |> published_at(now),
       collected_at: now,
       score: count(Map.get(hit, "points")),
+      discussion_url: discussion_url,
+      comments: count(Map.get(hit, "num_comments")),
       tags: Tagger.apply(title, content, [Map.get(feed, :tags, [])])
     }
   end
 
   defp item(_hit, _feed, _now), do: nil
-
-  # Link posts have no text of their own; the comment count and link stand in.
-  defp content(hit, discussion_url) do
-    text = Util.clean_text(Map.get(hit, "story_text"))
-    comments = "Comments (#{count(Map.get(hit, "num_comments")) || 0}): #{discussion_url}"
-
-    String.trim(text <> " " <> comments)
-  end
 
   defp story_url(url) when is_binary(url) do
     case URI.parse(url) do

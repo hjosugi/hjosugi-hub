@@ -8,23 +8,25 @@ const PHRASE_WEIGHTS = { t: 6, tags: 4, src: 3, body: 2 };
 const TERM_ENTRIES = Object.entries(TERM_WEIGHTS);
 const PHRASE_ENTRIES = Object.entries(PHRASE_WEIGHTS);
 
-// Default ordering when nothing is searched: recency biased by source weight,
-// plus a popularity nudge from crowd-vote scores (e.g. Hacker News points).
-export function baseScore(ts, weight, points) {
-  const recency = Math.max(0, ts / 1e13);
-  const w = Number(weight) || 1;
-  const popularity = points > 0 ? Math.min(1.5, Math.log10(points + 1) / 2) : 0;
-  return recency * w + popularity;
+const DAY_MS = 86_400_000;
+
+// Head start for heavily weighted sources and for crowd votes (e.g. Hacker News
+// points), in days: 1000 points or more count like being half a day newer.
+export function boost(weight, points) {
+  const popularity = points > 0 ? Math.log10(points / 100) : 0;
+  return (Number(weight) || 1) - 1 + Math.min(1, Math.max(0, popularity)) / 2;
 }
 
-// Precompute normalized text, a timestamp and a static base score per item so
+// Precompute normalized text, a timestamp and the static scores per item so
 // ranking on each keystroke is plain comparison, not re-lowercasing long bodies
 // or re-parsing dates for every item.
 export function prepare(item) {
   const ts = parseTs(item.published_at || item.collected_at);
   item._ts = ts;
   item._date = ts ? new Date(ts).toISOString().slice(0, 10) : "unknown";
-  item._base = baseScore(ts, item.weight, item.score);
+  item._boost = boost(item.weight, item.score);
+  // Default order when nothing is searched: newest first, give or take the boost.
+  item._base = ts / DAY_MS + item._boost;
   item._srcId = norm(item.source_id);
   item._s = {
     t: norm(item.title),
@@ -61,7 +63,7 @@ function score(item, terms, phrase) {
       if (s[field].includes(phrase)) value += weight;
     }
   }
-  return value + item._base;
+  return value + item._boost;
 }
 
 export function facets(values, field) {

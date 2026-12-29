@@ -301,6 +301,50 @@ defmodule HjosugiHub.StoreTest do
     File.rm(path)
   end
 
+  test "moves the thread out of the text of items cached by earlier versions" do
+    path =
+      Path.join(System.tmp_dir!(), "hjosugi-hub-store-#{System.unique_integer([:positive])}.term")
+
+    thread = "https://news.ycombinator.com/item?id=101"
+
+    Store.write_items(path, [
+      %{
+        cached_item("hn-1", "hn", 1)
+        | source_kind: "aggregator",
+          summary: "Article URL: https://example.com/a Comments URL: https://news.yc...",
+          content: "Article URL: https://example.com/a Comments URL: #{thread} # Comments: 7"
+      },
+      %{cached_item("lob-1", "lobsters", 2) | source_kind: "aggregator", summary: "Comments"},
+      %{cached_item("blog-1", "blog", 3) | summary: "No summary provided by the source."}
+    ])
+
+    assert [hn, lobsters, blog] = Store.read_items(path)
+    assert %{discussion_url: ^thread, comments: 7, content: ""} = hn
+    assert %{discussion_url: nil, comments: nil, summary: ""} = lobsters
+    assert blog.summary == ""
+
+    File.rm(path)
+  end
+
+  test "public_items/1 keeps the thread of every source" do
+    url = "https://example.com/shared"
+    hn = %{cached_item("hn-1", "hn", 1) | url: url, summary: "", score: 42}
+    lobsters = %{cached_item("lob-1", "lobsters", 2) | url: url, summary: "From the author"}
+
+    items = [
+      %{lobsters | discussion_url: "https://lobste.rs/s/1"},
+      %{hn | discussion_url: "https://news.ycombinator.com/item?id=1", comments: 7}
+    ]
+
+    assert [%{score: 42, summary: "From the author"} = item] = Store.public_items(items)
+    refute Map.has_key?(item, :discussion_url)
+
+    assert Enum.map(item.sources, &{&1.source_id, &1.discussion_url, &1.comments}) == [
+             {"lobsters", "https://lobste.rs/s/1", nil},
+             {"hn", "https://news.ycombinator.com/item?id=1", 7}
+           ]
+  end
+
   defp cached_item(id, source_id, days_ago) do
     at = DateTime.add(~U[2026-06-20 12:00:00Z], -days_ago * 86_400, :second)
 

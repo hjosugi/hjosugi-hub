@@ -40,7 +40,10 @@
   --radius-sm: 4px;
   --radius-pill: 999px;
 
-  --header-height: 64px;
+  /* Heights of the sticky header and search form; app-static.js keeps them at
+     the rendered size, which grows with the text. */
+  --header-height: 65px;
+  --search-height: 109px;
 
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono", monospace;
   color-scheme: dark;
@@ -67,7 +70,7 @@ html[data-theme="light"] {
 }
 
 /* Phones step the headings and the page spacing down one notch; text sizes stay put. */
-@media (max-width: 560px) {
+@media (max-width: 35em) {
   :root {
     --text-lg: 1.125rem;
     --text-xl: 1.25rem;
@@ -134,9 +137,12 @@ body.crt:not(.crt-off) { text-shadow: var(--crt-text-shadow); }
 
 /* Site header */
 .site-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--line); background: var(--bg); }
-.nav-shell { min-height: var(--header-height); display: flex; align-items: center; gap: var(--space-xl); }
+/* The links wrap onto more rows when they do not fit. A scroll container would
+   let the whole menu be dragged sideways on a phone. */
+.nav-shell { min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-xl); padding: var(--space-sm) 0; }
+.no-sticky :is(.site-header, .search-form) { position: static; }
 .brand { font-weight: 700; text-decoration: none; white-space: nowrap; }
-nav { display: flex; gap: var(--space-lg); margin-left: auto; }
+.site-nav { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-lg); margin-left: auto; }
 .nav-link { color: var(--muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
 .nav-link.active, .nav-link:hover { color: var(--text); }
 .nav-link.active { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 0.5em; }
@@ -232,11 +238,11 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
 .suggest-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Radar filters. A plain sidebar on desktop; the disclosure summary only
-   appears on small screens (see the 820px media query), where it collapses. */
-.radar-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-2xl); align-items: start; }
+   appears on small screens (see the first media query below), where it collapses. */
+.radar-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-2xl); align-items: start; }
 .filter-panel {
-  /* Sits below the sticky header and the search form, which renders 109px tall. */
-  --stick: calc(var(--header-height) + 109px + var(--space-lg));
+  /* Sits below the sticky header and the search form. */
+  --stick: calc(var(--header-height) + var(--search-height) + var(--space-lg));
   position: sticky;
   top: var(--stick);
   max-height: calc(100vh - var(--stick) - var(--space-lg));
@@ -254,7 +260,7 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
 .filter-link { display: flex; justify-content: space-between; gap: var(--space-sm); border-radius: var(--radius-sm); padding: var(--space-xs) var(--space-sm); color: var(--muted); text-decoration: none; }
 .filter-link:hover, .filter-link.active { color: var(--text); background: var(--panel-2); }
 .filter-link b { color: var(--accent); font-weight: 400; }
-.saved-tools { display: flex; gap: var(--space-sm); margin-top: var(--space-sm); }
+.saved-tools { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-sm); }
 .filter-action { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-xs) var(--space-sm); background: transparent; color: var(--muted); cursor: pointer; }
 .filter-action:hover { color: var(--text); border-color: var(--accent); }
 .filter-action:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -274,7 +280,8 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
 .radar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); min-width: 0; color: var(--accent-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .radar-host, .radar-score { color: var(--accent); }
 .radar-score { font-weight: 700; white-space: nowrap; cursor: help; }
-.radar-footer { display: flex; justify-content: space-between; align-items: end; gap: var(--space-lg); color: var(--muted); font-size: var(--text-sm); }
+.radar-footer { display: flex; justify-content: space-between; align-items: end; gap: var(--space-lg); color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.radar-footer > :last-child:not(.chip-row) { flex-shrink: 0; max-width: 50%; }
 .save-btn { margin-left: auto; background: transparent; cursor: pointer; }
 .save-btn:hover { color: var(--accent); border-color: var(--accent); }
 .save-btn.saved { color: var(--warning); border-color: var(--warning); }
@@ -282,7 +289,11 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
 .empty-state h2 { font-size: var(--text-lg); }
 .empty-state h2 + p { margin: var(--space-sm) 0 0; color: var(--muted); }
 
-.digest-week { margin-top: var(--space-2xl); }
+.digest-section { margin-top: var(--space-2xl); }
+.week-list { margin: var(--space-lg) 0 0; padding: 0; list-style: none; }
+.week-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-lg); padding: var(--space-xs) 0; }
+.week-list span { color: var(--muted); }
+.week-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm) var(--space-lg); border-top: 1px solid var(--line); padding-top: var(--space-lg); }
 
 /* Friends: pixel-art character intros (Kofun-kun, Dochicken-san) */
 .char-card { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2xl); align-items: center; border-top: 1px solid var(--line); padding: var(--space-2xl) 0; }
@@ -358,16 +369,13 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
   100% { opacity: 0; transform: translate(-50%, -26px) scale(1); }
 }
 
-/* Tablets and below: single column, filters become a disclosure */
-@media (max-width: 820px) {
-  .nav-shell { gap: var(--space-md); flex-wrap: wrap; }
-  /* Wrap the links onto a second row instead of turning the nav into a
-     horizontally scrollable strip — a scroll container let the whole menu be
-     dragged sideways on a phone. */
-  nav { gap: var(--space-md); flex-wrap: wrap; }
+/* Tablets and below: single column, filters become a disclosure. Breakpoints
+   are in em so that a larger browser text size switches layouts as well. */
+@media (max-width: 51.25em) {
+  .nav-shell, .site-nav { gap: var(--space-md); }
   .crt-toggle { display: none; }
   .split-section { grid-template-columns: 1fr; gap: var(--space-lg); }
-  .project-grid, .radar-layout { grid-template-columns: 1fr; }
+  .project-grid, .radar-layout { grid-template-columns: minmax(0, 1fr); }
   .radar-callout { align-items: start; flex-direction: column; gap: var(--space-xl); }
   .filter-panel { position: static; max-height: none; overflow: visible; border: 0; padding: 0; background: transparent; }
   .filter-disclosure { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
@@ -381,15 +389,14 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
 }
 
 /* Phones */
-@media (max-width: 560px) {
-  /* Keep the menu bar on a single row: drop the handle text but keep the "~/"
+@media (max-width: 35em) {
+  /* Keep the menu bar short: drop the handle text but keep the "~/"
      prompt as the home link, show only the first three links, and let the
      icon toggle sit at the end. */
   .site-header nav .nav-link:nth-child(n+4) { display: none; }
   .brand-handle { display: none; }
   .brand .prompt { margin-right: 0; }
-  .nav-shell { flex-wrap: nowrap; }
-  nav { flex-wrap: nowrap; gap: var(--space-lg); margin-left: 0; }
+  .site-nav { gap: var(--space-xs) var(--space-lg); margin-left: 0; }
   .theme-toggle { margin-left: auto; }
   .search-form { padding: var(--space-sm) 0; }
   /* The label only repeats the placeholder on a phone, so hide it (the input
@@ -404,6 +411,7 @@ nav { display: flex; gap: var(--space-lg); margin-left: auto; }
   .radar-card { padding: var(--space-lg) 0; }
   .radar-card > p { font-size: var(--text-sm); }
   .radar-footer, .footer-grid { align-items: start; flex-direction: column; }
+  .radar-footer > :last-child:not(.chip-row) { max-width: none; }
   .char-card { grid-template-columns: 1fr; justify-items: center; gap: var(--space-lg); text-align: center; }
   .char-stage { width: 168px; height: 168px; }
   .char-hero-sprite .px-svg { width: 7.5rem; height: 7.5rem; }

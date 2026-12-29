@@ -32,8 +32,11 @@ defmodule HjosugiHub.Config do
     end
   end
 
-  def enabled_feeds(feeds) do
-    Enum.count(feeds, &Map.get(&1, :enabled, true))
+  @doc "Enabled feeds that may appear on the site, sorted by name."
+  def public_feeds(feeds) do
+    feeds
+    |> Enum.filter(&(Map.get(&1, :enabled, true) && Map.get(&1, :public, true)))
+    |> Enum.sort_by(&Map.get(&1, :name, ""))
   end
 
   # Ranking bias per source. A feed may set its own :weight; otherwise it falls

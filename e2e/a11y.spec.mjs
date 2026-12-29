@@ -7,6 +7,8 @@ const STATIC_PAGES = [
   { name: "about", path: "/", ready: "h1" },
   { name: "radar", path: "/radar/", ready: "[data-result-summary]", dynamicResults: true },
   { name: "popular", path: "/popular/", ready: "[data-result-summary]", dynamicResults: true },
+  { name: "digest", path: "/digest/", ready: ".week-list" },
+  { name: "digest-week", path: "/digest/2026-W01/", ready: ".radar-card" },
   { name: "friends", path: "/friends/", ready: ".char-card" },
 ];
 

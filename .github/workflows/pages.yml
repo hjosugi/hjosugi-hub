@@ -24,6 +24,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # Finished weekly digests live on their own branch, because the caches
+      # below only reach back a few weeks and can be evicted.
+      - uses: actions/checkout@v7
+        with:
+          ref: digest-archive
+          path: digest-archive
+          persist-credentials: false
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "27.x"
@@ -47,7 +54,15 @@ jobs:
           restore-keys: |
             hjosugi-hub-feed-state-
       - name: Collect public feeds
-        run: mix hub.collect --timeout 20000 --workers 6 --max-items 1500
+        run: mix hub.collect --timeout 20000 --workers 6 --max-items 2000
+      - name: Archive finished weekly digests
+        run: mix hub.digest
+      - name: Hand the digests to the archive job
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests
+          path: digest-archive/*.json
+          retention-days: 7
       - id: pages
         name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -71,3 +86,30 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # The only job that may write to the repository. It runs no project code.
+  archive:
+    name: Store new weekly digests
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: digest-archive
+      - uses: actions/download-artifact@v8
+        with:
+          name: digests
+      - name: Commit new weeks
+        run: |
+          git add -- '*.json'
+          if git diff --cached --quiet; then
+            echo "No new weeks."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Archive weekly digest"
+          git push

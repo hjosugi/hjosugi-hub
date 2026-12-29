@@ -12,7 +12,8 @@ check: fmt-check test export-static
 
 # Browser E2E + responsive/design verification. Exports the site first so the
 # Playwright server has something to serve. Requires `npm ci` once.
-e2e: export-static
+e2e:
+	mix hub.export --out public --digests e2e/fixtures/digests
 	npx playwright test
 
 collect:
